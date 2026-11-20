@@ -107,6 +107,11 @@ def pull_wsl(
         value = _feed_value(my_team)
         if not isinstance(value, dict):
             continue
+        returned_md = int(value.get("matchdayId") or 0)
+        # WSL often echoes the previous matchday (sometimes with zeroed points) when the
+        # requested week isn't ready yet — publishing that would overwrite a good GW.
+        if returned_md and returned_md != number:
+            continue
         listing = _get_json(
             f"{API_ROOT}/feeds/players/matchday_en_{DEFAULT_TOUR_ID}_{number}.json?v=3",
             missing_ok=True,
@@ -555,12 +560,16 @@ def _get_json(url: str, *, token: str | None = None, missing_ok: bool = False) -
     if token:
         headers["x-game-token"] = token
     response = requests.get(url, headers=headers, timeout=30)
-    if missing_ok and response.status_code in {403, 404}:
-        return None
-    if response.status_code in {401, 403} and token:
+    # Token auth failures must win over missing_ok — a 403 with a token is almost
+    # always an expired/wrong x-game-token, not a missing gameweek.
+    if token and response.status_code in {401, 403}:
         raise ValueError(
             "WSL x-game-token was rejected. Copy the x-game-token request header from the my-team XHR into WSL_GAME_TOKEN."
         )
+    if missing_ok and response.status_code == 404:
+        return None
+    if missing_ok and not token and response.status_code == 403:
+        return None
     response.raise_for_status()
     payload = response.json()
     if token and isinstance(payload, dict):

@@ -235,3 +235,53 @@ def test_fpl_transfers_convert_tenths_of_a_million():
     assert pair.playerIn.price == 10.0
     assert pair.playerOut is not None and pair.playerOut.name == "David Raya"
     assert pair.playerOut.price == 5.5
+
+
+def test_fpl_promoted_vice_captain_uses_multiplier_not_is_captain():
+    """When the captain blanks, FPL keeps is_captain on them but sets multiplier=2 on the vice."""
+    catalog = _catalog()
+    snapshot = snapshot_from_picks(
+        {
+            "active_chip": None,
+            "entry_history": {"event": 1, "points": 28, "event_transfers_cost": 0},
+            "picks": [
+                {
+                    "element": 20,
+                    "position": 11,
+                    "multiplier": 1,
+                    "is_captain": True,
+                    "is_vice_captain": False,
+                    "element_type": 4,
+                },
+                {
+                    "element": 30,
+                    "position": 1,
+                    "multiplier": 2,
+                    "is_captain": False,
+                    "is_vice_captain": True,
+                    "element_type": 1,
+                },
+            ],
+        },
+        {
+            "elements": [
+                {"id": 20, "stats": {"total_points": 0, "minutes": 0, "goals_scored": 0, "assists": 0}},
+                {"id": 30, "stats": {"total_points": 6, "minutes": 90, "goals_scored": 0, "assists": 0}},
+            ]
+        },
+        catalog,
+        {"name": "The Inbetweeners FC"},
+        catalog["events"][1],
+        competition_payload("4795659", catalog),
+        team_payload({"name": "The Inbetweeners FC"}),
+    )
+    by_id = {pick.player.externalId: pick for pick in snapshot.picks}
+    blank_captain = by_id["975079"]  # João Pedro — original captain, 0 mins
+    promoted_vice = by_id["365409"]  # David Raya — vice with multiplier 2
+    assert blank_captain.captain is False
+    assert blank_captain.viceCaptain is False
+    assert blank_captain.points == 0
+    assert promoted_vice.captain is True
+    assert promoted_vice.viceCaptain is False
+    assert promoted_vice.points == 6
+    assert promoted_vice.breakdown.get("multiplier") == 2

@@ -1,6 +1,9 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 from collector.adapters.wsl import (
+    _get_json,
     competition_payload,
     snapshot_from_my_team,
     team_payload,
@@ -167,3 +170,18 @@ def test_wsl_transfers_come_from_week_to_week_squad_diff():
     assert pair.playerIn is not None and pair.playerIn.externalId == "444"
     assert pair.playerOut.price == 11.5
     assert pair.playerIn.price == 6.5
+
+
+def test_get_json_rejected_token_403_raises_before_missing_ok():
+    response = MagicMock()
+    response.status_code = 403
+    with patch("collector.adapters.wsl.requests.get", return_value=response):
+        with pytest.raises(ValueError, match="x-game-token was rejected"):
+            _get_json("https://example.test/my-team", token="bad-token", missing_ok=True)
+
+
+def test_get_json_missing_ok_404_returns_none():
+    response = MagicMock()
+    response.status_code = 404
+    with patch("collector.adapters.wsl.requests.get", return_value=response):
+        assert _get_json("https://example.test/my-team", token="ok-token", missing_ok=True) is None

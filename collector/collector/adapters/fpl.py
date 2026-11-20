@@ -241,12 +241,19 @@ def _pick_from_fpl(item: dict[str, Any], catalog: dict[str, Any], live: dict[str
     club = catalog["teams"].get(int(element.get("team") or 0)) or {}
     stats = live.get("stats") or {}
     slot = int(item.get("position") or 0)
+    # FPL keeps is_captain on the original pick when the vice is auto-promoted; the
+    # pick that actually scored 2x/3x is the one with multiplier >= 2.
+    try:
+        multiplier = int(item.get("multiplier") or 1)
+    except (TypeError, ValueError):
+        multiplier = 1
+    captain = multiplier >= 2
     return PickPayload(
         player=_player_from_element(element_id, element, club, catalog),
         role="starter" if slot <= 11 else "bench",
         points=float(stats.get("total_points") or 0),
-        captain=bool(item.get("is_captain")),
-        viceCaptain=bool(item.get("is_vice_captain")),
+        captain=captain,
+        viceCaptain=bool(item.get("is_vice_captain")) and not captain,
         price=_price(element.get("now_cost")),
         breakdown={
             "minutes": stats.get("minutes"),
