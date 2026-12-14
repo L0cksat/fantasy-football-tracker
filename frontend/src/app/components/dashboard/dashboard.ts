@@ -15,6 +15,7 @@ import {
   TransferHighlight,
   TransferMarketScope,
 } from '../../models/tracker';
+import { selectDefaultCompetition } from '../../models/select-default-competition';
 import { CompetitionService } from '../../services/competition';
 
 @Component({
@@ -271,12 +272,15 @@ export class DashboardComponent {
         if (!competitions.length) {
           return;
         }
-        const requested = Number(this.route.snapshot.queryParamMap.get('competition'));
-        const byQuery = Number.isFinite(requested)
-          ? competitions.find((item) => item.id === requested)
-          : null;
-        const bySlug = competitions.find((item) => item.slug === 'premier-league');
-        const initial = byQuery ?? bySlug ?? competitions[0];
+        const raw = this.route.snapshot.queryParamMap.get('competition');
+        const requested = raw == null || raw.trim() === '' ? null : Number(raw);
+        const initial = selectDefaultCompetition(
+          competitions,
+          requested != null && Number.isFinite(requested) ? requested : null,
+        );
+        if (!initial) {
+          return;
+        }
         this.selectCompetition(initial.id, false);
       },
       error: () => {

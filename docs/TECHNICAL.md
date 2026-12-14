@@ -84,7 +84,7 @@ Frontend-only surface for the leagues dashboard.
 
 Why it exists: one read model for the homepage so Angular does not assemble brands/POTW/all-time leaders/standings from many competition calls.
 
-- **`homePage`** — all competitions; default prefers SofaScore `premier-league`; unique `LeagueBrand`s keyed by `CompetitionBranding.brandKey`; one `PlayerOfTheWeek` and one `AllTimeHighestScorer` per competition that has data; three ranked standings lists (latest week, Europe season, Americas season).
+- **`homePage`** — loads every competition, then keeps **current** seasons only (`CurrentSeasons`). Current is the latest season with a scored round: status `live` or `finished` and team points &gt; 0. `upcoming` does not count. A newer unscored row leaves the previous season current. If every row is unscored, the newest row is current. Default prefers the current SofaScore `premier-league` row, else the first current row. Unique `LeagueBrand`s keyed by `CompetitionBranding.brandKey`. One `PlayerOfTheWeek` and one `AllTimeHighestScorer` per **current** competition that has data. Standings (latest week, Europe season, Americas season) are current seasons only. Past seasons stay on `GET /competitions` and open from `?competition=<id>`.
 - **`playerOfTheWeek(Competition)`** — resolves latest scored gameweek; picks the squad row with max `CaptainScoring.effective(raw, captain, tripleCaptain)`; club / shirt / crest prefer **pick-scoped** fields, then fall back to `Player`.
 - **`allTimeHighestScorer(Competition)`** — for the competition’s tracked team, sum captain-effective points across every week each player was in XI or bench; return the max (name tie-break); presentation club/shirt/crest from the player’s **latest** pick week.
 - **`latestWeekStanding` / `seasonTotalStanding` / `rankStandings`** — build `LeagueStanding` rows (logo + brand colours + points); season totals only sum weeks that pass `isScoringComplete`; Americas vs Europe via `CompetitionBranding.isAmericas` (MLS + Brasileirão).
@@ -112,8 +112,9 @@ Why it exists: one read model for the homepage so Angular does not assemble bran
 
 Why it exists: one upsert path for SofaScore, FPL, WSL, and Excel so the dashboard schema stays stable.
 
-- **`upsertSnapshot`** — competition, gameweek, team, picks, player scores; drops stale picks for that week; team points from the request or from starter points after `CaptainScoring.effective`.
-- **`upsertTransfers`** — replaces that week’s transfer rows; applies `transferPenalty` onto `TeamGameweekScore`.
+- **`upsertSnapshot`** — `@Transactional`. `assertRoundInsideSeason` runs **before** `upsertCompetition`, so a 409/422 writes nothing (no new row, no name/slug change). A later failure still rolls back. Team points come from the request or from starter points after `CaptainScoring.effective`.
+- **`assertRoundInsideSeason`** — every non-null `startsAt` / `endsAt` must sit inside `SeasonRules.spanOf` the incoming label. No dates skip the date check (official LaLiga; FPL/WSL often have no `endsAt`) but a bad label is still **422**. Out of span → **409** with the round, the dates, the label, and the span. Split `YYYY/YY` is 1 July through 31 July of the next year; a stale split label is caught from **1 August** because July overlaps the next split season. Calendar `YYYY` is 1 January through 31 January of the next year. The second year of a split label must be the next year, and the year must be 2000–2100. `ApiExceptionHandler` is app-wide: every `ResponseStatusException` (including 404) is `{status, message}`.
+- **`upsertTransfers`** — `requireExistingCompetition` first (**409** “Ingest the squad snapshot first” when that `(source, externalId, season)` row is missing). Transfers never create a competition and do not rewrite the competition row. Then replaces that week’s transfer rows and applies `transferPenalty` onto `TeamGameweekScore`.
 - **`removeSeedPlayers`** — cleanup for `seed-*` ids.
 - **`findAllCompetitions`** — used by tests/tooling.
 - **`upsertCompetition` / `upsertGameweek` / `upsertTeam` / `upsertPlayer` / `upsertPick` / `upsertPlayerScore` / `upsertTeamScore`** — idempotent writes keyed by source+external id (or team+player+week).
@@ -126,7 +127,7 @@ Why it exists: one upsert path for SofaScore, FPL, WSL, and Excel so the dashboa
 
 Why it exists: GET payloads include derived media (crest, portrait, colours) and captain **display** points without the frontend knowing chips.
 
-- **`listCompetitions`** — all competitions with branding + distinct gameweek numbers.
+- **`listCompetitions`** — all competitions (every season) with branding, distinct gameweek numbers, and `current`. `CurrentSeasons` marks one row per `(source, externalId)`: the latest start year with a scored round (`live` or `finished`, and points &gt; 0). `upcoming` is ignored. A newer row with no scored round is skipped. If none have scored, the newest row is current. A tie uses the highest id and logs a warning once per league key.
 - **`teamView` / `gameweekView`** — same builder; `teamView` picks latest week if unspecified.
 - **`compare`** — players in either week; points use captain multiplier per week’s triple-captain flag; club via `clubOf`.
 - **`totals`** — ordered week scores + season total; each `GameweekTotal` includes **`status`** so the UI can filter unfinished open shells for lowest-week.
@@ -227,7 +228,7 @@ Spring Data query methods — no custom SQL.
 - **`TransfersRequest`** (+ round + pair) — ingest transfers; in/out may be null for LaLiga.
 - **`HomePageResponse`** — `defaultCompetitionId` / `defaultCompetitionSlug`, `LeagueBrand` list, `PlayerOfTheWeek` list, **`AllTimeHighestScorer` list**, `latestWeekStandings` / `europeTotalStandings` / `americasTotalStandings` (`LeagueStanding`).
 - **`HomePageResponse.AllTimeHighestScorer`** — competition branding + player media + `gameweeksPlayed` + `totalPoints` (captain-effective season sum).
-- **`CompetitionResponse`** — list item including branding URLs/colours.
+- **`CompetitionResponse`** — list item including branding URLs/colours and **`current`** (boolean). The leagues page uses this flag for the default selection; it does not parse season labels itself.
 - **`TeamViewResponse`** — dashboard squad: picks (`injured` / `suspended`), transfers, transfer-market summary (`mostExpensivePurchase` / `highestSale` highlights), optional `longestServingPlayer`, **`seasonPlayerTotals`**, **`allTimeHighestScorer`**, captain display fields (`points`, `basePoints`, `captainMultiplier`).
 - **`TeamViewResponse.SeasonPlayerTotal`** — player id/name/media/club/crest/shirt + `gameweeksPlayed` + `totalPoints`.
 - **`CompareResponse` / `PlayerDelta`**
@@ -235,7 +236,8 @@ Spring Data query methods — no custom SQL.
 
 ### Tests
 
-- **`ApiSliceTest`** — MockMvc slice: SofaScore chips, LaLiga market + transfer highlights + longest-serving, FPL badges, WSL branding (tournament 1044), captain display, injured/suspended flags. Forces H2 via `@TestPropertySource` so a local `SPRING_PROFILES_ACTIVE=mysql` cannot wipe the live MySQL DB.
+- **`ApiSliceTest`** — MockMvc slice: SofaScore chips, LaLiga market + transfer highlights + longest-serving, FPL badges, WSL branding (tournament 1044), captain display, injured/suspended flags, season-span 409/422, transfers-without-row 409, rollback of a rejected snapshot, and the `current` flag on home + competition list. Forces H2 via `@TestPropertySource` so a local `SPRING_PROFILES_ACTIVE=mysql` cannot wipe the live MySQL DB.
+- **`SeasonRulesTest` / `CurrentSeasonsTest`** — span edges (1 August / 1 February), tie → highest id, and current-season scored-round rules (unscored new row, scored new row, single unscored row).
 - **`BackendApplicationTests`** — context load.
 
 ---
@@ -268,7 +270,7 @@ Thin GET client at `http://localhost:8080/api/v1/competitions`. Created so the U
 
 ### `tracker.ts` models
 
-TypeScript mirrors of GET JSON: `HomePage` (incl. `LeagueStanding` lists + `allTimeHighestScorers`), `LeagueBrand`, `PlayerOfTheWeek`, `AllTimeHighestScorer`, `Competition`, `TeamView` (incl. `LongestServingPlayer`, `seasonPlayerTotals`, `allTimeHighestScorer`), `SeasonPlayerTotal`, `PickView` (`injured` / `suspended`), `TransferView`, `TransferHighlight`, `TransferMarket*` (incl. season extremes), `CompareView`, `PlayerDelta`, `TotalsView` (`GameweekTotal.status`).
+TypeScript mirrors of GET JSON: `HomePage` (incl. `LeagueStanding` lists + `allTimeHighestScorers`), `LeagueBrand`, `PlayerOfTheWeek`, `AllTimeHighestScorer`, `Competition` (incl. **`current`**), `TeamView` (incl. `LongestServingPlayer`, `seasonPlayerTotals`, `allTimeHighestScorer`), `SeasonPlayerTotal`, `PickView` (`injured` / `suspended`), `TransferView`, `TransferHighlight`, `TransferMarket*` (incl. season extremes), `CompareView`, `PlayerDelta`, `TotalsView` (`GameweekTotal.status`). `selectDefaultCompetition` is the pure helper behind the leagues-page default (`select-default-competition.spec.ts`).
 
 ### `HomeComponent` — landing page
 
@@ -341,7 +343,7 @@ Why: one page for every league — branding, XI, bench/squad, GW + all-time stan
 
 **Methods**
 
-- **`constructor`** — loads competitions; honour `?competition=` query; selects default.
+- **`constructor` / `reloadCompetitions`** — loads competitions. `selectDefaultCompetition` honours `?competition=<id>` (including a past season). Otherwise it picks the row with `current` and slug `premier-league`, then any `current` row, then the first row. The dropdown still lists every season.
 - **`selectCompetition`** — latest week, compare from first→latest, refresh all three GETs.
 - **`onCompetitionChange` / `onGameweekChange` / `onCompareChange`** — template bindings.
 - **`transferLabel` / `priceFormat` / `counterpartLabel` / `hasMarketDeals`** — LaLiga market wording and prices.
@@ -384,7 +386,7 @@ Package `collector`, CLI `python -m collector`. Loads repo-root then `collector/
 - **`_run_import`** — local JSON (squad or transfers export).
 - **`_run_import_excel`** — official LaLiga workbook.
 - **`_run_sync`** — legacy single-GW SofaScore URL.
-- **`_run_pull_command`** — every SofaScore target in `.env`, plus FPL if `FPL_ENTRY_ID`, plus WSL if gameplay id + game token. `--competition` selects one slug (`premier-league-fantasy`, `nations-league`, `wsl-fantasy`, …).
+- **`_run_pull_command`** — every SofaScore target in `.env`, plus FPL if `FPL_ENTRY_ID`, plus WSL if gameplay id + game token. `--competition` selects one slug (`premier-league-fantasy`, `nations-league`, `wsl-fantasy`, …). Each league is isolated (`pull_report.execute_pulls`): any exception is recorded, the other leagues still run, a summary is printed to stderr, and the process exits **1** if any league failed. Dry-run JSON on stdout lists only the leagues that succeeded.
 
 ### Canonical models (`models.py`)
 
@@ -416,7 +418,9 @@ Why: replay **your** Network JSON URLs with your cookie; impersonate Chrome (`cu
 - **`snapshot_from_payload`** — canonical snapshot, SofaScore squad, or “sofascore-like” shapes.
 - **`is_transfers_export` / `transfers_from_payload`**
 - **`_from_canonical` / `_from_sofascore_squad` / `_from_sofascore_like`**
+- **`sofascore_round_status` / `_as_date`** — see pull summary section. Wired from `_from_sofascore_squad` via `snapshot_from_payload(..., now=)`.
 - **`_injured_from_sofascore` / `_first_unique_tournament` / `_normalize_season` / `_date_from_timestamp`**
+- **`_normalize_season`** — `collector.seasons.require_season`. Missing or unreadable `fantasyCompetition.season` raises naming the league slug. It does not default to `2026/27` and it does not print the competition URL.
 - **`_transfer_player` / `_club_external_id` / `_optional_float` / `_optional_int`**
 - **`SofaScoreSessionError`** — 401 → refresh `SOFASCORE_SESSION`.
 - **`SofaScoreAdapter`**
@@ -461,7 +465,7 @@ Public `fantasy.premierleague.com/api`. No cookie.
 - **`_display_name`** — prefer SofaScore `playerName`, then FPL `first_name` + `second_name`, then `web_name` (dashboard shows full names, not “Virgil” / “Gabriel”).
 - **`_resolve_sofascore_player` / `_sofascore_player_id`** — cache hit rows for id + name; legacy id cache kept for injury overlays.
 - **`_optional_shirt` / `_safe_round_overlay` / `_current_injured_ids`**
-- **`_event_status` / `_season` / `_price`** — prices in tenths of a million.
+- **`_event_status` / `_season` / `_price`** — `_season` reads the first event `deadline_time` and calls `split_season_for` (July starts the season). No deadline → error, no guessed year. Prices are tenths of a million.
 - **`_optional_float` / `_get_json` / `_save_json`**
 
 Captain live points are **raw**; dashboard ×2.
@@ -475,7 +479,7 @@ Auth is request header **`x-game-token`** (env `WSL_GAME_TOKEN`, fallback `WSL_B
 - **`_pick_from_wsl` / `_player_from_row` / `_sofascore_player_id` / `_transfer_player`**
 - **`_display_name`** — prefer SofaScore `playerName` from the unique-tournament cache when present (WSL feed often has short/incomplete names).
 - **`_current_injured_ids` / `_safe_round_overlay` / `_safe_wsl_players`** — overlay 1044 + 10553.
-- **`_gameweek_status` / `_starts_at` / `_season`**
+- **`_gameweek_status` / `_starts_at` / `_season`** — `_season` reads `tour.deadlineDate` (next matchday deadline from `feeds/tour/details`) through `split_season_for`. January–June stay on the season that started the previous July. A missing or non-date value raises and names that field.
 - **`_raw_points`** — my-team `totalPoints` **already includes captain ×2**; store half so the API does not double again.
 - **`_team_points` / `_position_name` / `_short_id` / `_index` / `_optional_float` / `_feed_value` / `_get_json` / `_save_json`**
 
@@ -483,7 +487,7 @@ Auth is request header **`x-game-token`** (env `WSL_GAME_TOKEN`, fallback `WSL_B
 
 App-only game (100M€ market, XI + unused squad, unpaired buys/sells, no captains).
 
-- **`load_workbook_payloads`** — snapshots + transfer batch.
+- **`load_workbook_payloads`** — snapshots + transfer batch. Competition **`season`** is required and normalised (`26/27` → `2026/27`, a numeric `2026` stays `2026`). A blank cell or a bad label raises before any rows are posted.
 - **`_competition_and_team` / `_snapshots_from_squads` / `_transfers_from_sheet`**
 - **`_pick_from_row` / `_deal_from_row` / `_transfer_player`**
 - **`_fetch_sofascore_shirt`** — when the sheet has a numeric SofaScore player id, GET `player/{id}` and store `jerseyNumber` as `shirtNumber`.
@@ -500,7 +504,14 @@ App-only game (100M€ market, XI + unused squad, unpaired buys/sells, no captai
 
 ### Collector tests
 
-`test_fpl`, `test_wsl`, `test_pull` (includes Nations League squad-only target), `test_sofascore_*`, `test_excel_laliga`, `test_sofascore_directory` — mapping and env targeting without printing secrets.
+`test_seasons`, `test_pull_report` (per-league isolation and URL redaction), `test_fpl`, `test_wsl`, `test_pull` (includes Nations League squad-only target), `test_sofascore_*`, `test_excel_laliga`, `test_sofascore_directory` — mapping and env targeting without printing secrets.
+
+### Season labels (`seasons.py`) and pull summary (`pull_report.py`)
+
+- **`normalize_season_label` / `require_season`** — `YYYY/YY` (second year is start+1, years 2000–2100), `YY/YY` → `20YY/YY`, `YYYY` (MLS and Brasileirão stay calendar-year; they do not use the July split). Anything else is `SeasonLabelError`. `require_season(raw, source=)` is the only missing/unrecognised message. `split_season_for`: July–December is that year's split season, January–June is the previous year's. FPL and WSL use it.
+- **`isolate_league_pull` / `execute_pulls` / `format_pull_summary` / `pull_exit_code`** — one callable per league. `public_failure` keeps `CollectorError` text (`SeasonLabelError`, `SofaScoreSessionError`, `BackendIngestError`) after stripping `http(s)` URLs and `token=` values. Every other exception is class name plus HTTP status only. The league slug is on the summary line.
+- **`sofascore_round_status`** — finalized → `finished`. Not finalized and start date after `now` → `upcoming` (SofaScore labels those rounds `live`). Otherwise `live`. `now` defaults to today's UTC date.
+- **`pull.cmd`** — `.venv\Scripts\python.exe` if present, else `py -3.13`. Log `cache\pull-YYYY-MM-DD.log`. `LOG_RETENTION_DAYS` is 30.
 
 ---
 

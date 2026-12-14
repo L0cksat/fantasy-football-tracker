@@ -62,19 +62,24 @@ public class HomePageService {
 		List<Competition> competitions = competitionRepository.findAll().stream()
 				.sorted(Comparator.comparing(Competition::getId))
 				.toList();
+		Set<Long> currentIds = CurrentSeasons.currentIds(
+				competitions, CurrentSeasons.withScoredRound(teamScoreRepository));
+		List<Competition> currentCompetitions = competitions.stream()
+				.filter(competition -> currentIds.contains(competition.getId()))
+				.toList();
 
 		Long defaultId = null;
 		String defaultSlug = "premier-league";
-		for (Competition competition : competitions) {
+		for (Competition competition : currentCompetitions) {
 			if ("premier-league".equals(competition.getSlug())) {
 				defaultId = competition.getId();
 				defaultSlug = competition.getSlug();
 				break;
 			}
 		}
-		if (defaultId == null && !competitions.isEmpty()) {
-			defaultId = competitions.get(0).getId();
-			defaultSlug = competitions.get(0).getSlug();
+		if (defaultId == null && !currentCompetitions.isEmpty()) {
+			defaultId = currentCompetitions.get(0).getId();
+			defaultSlug = currentCompetitions.get(0).getSlug();
 		}
 
 		Map<String, LeagueBrand> brands = new LinkedHashMap<>();
@@ -84,7 +89,7 @@ public class HomePageService {
 		List<LeagueStanding> europe = new ArrayList<>();
 		List<LeagueStanding> americas = new ArrayList<>();
 
-		for (Competition competition : competitions) {
+		for (Competition competition : currentCompetitions) {
 			String brandKey = CompetitionBranding.brandKey(competition.getSource(), competition.getExternalId());
 			if (brandKey != null) {
 				brands.putIfAbsent(

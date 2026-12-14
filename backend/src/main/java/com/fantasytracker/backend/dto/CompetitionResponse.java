@@ -16,5 +16,6 @@ public record CompetitionResponse(
 		String flagUrl,
 		String countryName,
 		String primaryColor,
-		String secondaryColor) {
+		String secondaryColor,
+		boolean current) {
 }

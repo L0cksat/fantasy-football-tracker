@@ -1,4 +1,8 @@
-from collector.adapters.sofascore import snapshot_from_payload, transfers_from_payload
+import pytest
+
+from datetime import date, datetime, timezone
+
+from collector.adapters.sofascore import snapshot_from_payload, sofascore_round_status, transfers_from_payload
 
 
 def test_canonical_snapshot_round_trip():
@@ -226,7 +230,15 @@ def test_sofascore_squad_maps_nested_injury_status():
         },
         "userRound": {"score": 0, "fantasyRound": {"sequence": 5, "name": "Round 5", "isFinalized": False}},
     }
-    snapshot = snapshot_from_payload(payload)
+    meta = {
+        "userCompetition": {
+            "fantasyCompetition": {
+                "uniqueTournament": {"id": 17, "slug": "premier-league"},
+                "season": {"year": "2026/27"},
+            }
+        }
+    }
+    snapshot = snapshot_from_payload(payload, meta)
     assert snapshot.picks[0].injured is True
 
 
@@ -253,13 +265,102 @@ def test_sofascore_transfers_export():
             }
         ]
     }
-    batch = transfers_from_payload(payload)
+    meta = {
+        "userCompetition": {
+            "fantasyCompetition": {
+                "uniqueTournament": {"id": 17, "slug": "premier-league"},
+                "season": {"year": "26/27"},
+            }
+        }
+    }
+    batch = transfers_from_payload(payload, meta)
+    assert batch.competition["season"] == "2026/27"
     assert batch.rounds[0].number == 1
     assert batch.rounds[0].transfers[0].playerIn.name == "Rayan Cherki"
     assert batch.rounds[0].transfers[0].playerIn.club == "Manchester City"
     assert batch.rounds[0].transfers[0].playerIn.clubExternalId == "17"
     assert batch.rounds[0].transfers[0].playerOut.name == "Rodri"
     assert batch.rounds[0].transfers[0].playerIn.price == 8.5
+
+
+def _tiny_squad(year):
+    return {
+        "squad": {
+            "name": "Season FC",
+            "players": [
+                {
+                    "fantasyPlayer": {"player": {"id": 1, "name": "Tester", "position": "M"}, "team": {"name": "Test"}},
+                    "team": {"name": "Test"},
+                    "fixtures": [{"score": 1}],
+                    "substitute": False,
+                    "captain": False,
+                }
+            ],
+        },
+        "userRound": {"fantasyRound": {"sequence": 1, "name": "Round 1"}},
+        "userCompetition": {
+            "fantasyCompetition": {
+                "uniqueTournament": {"id": 17, "name": "Premier League", "slug": "premier-league"},
+                "season": {"year": year} if year is not None else {},
+            }
+        },
+    }
+
+
+def test_sofascore_round_status_future_start_is_upcoming_and_past_start_is_live():
+    today = date(2026, 12, 14)
+    future = date(2027, 8, 14)
+    past = date(2026, 8, 10)
+    assert sofascore_round_status(finalized=False, starts_at=future, now=today) == "upcoming"
+    assert sofascore_round_status(finalized=False, starts_at=past, now=today) == "live"
+    assert sofascore_round_status(finalized=True, starts_at=future, now=today) == "finished"
+
+
+def test_squad_mapper_uses_the_round_clock():
+    start = datetime(2027, 8, 14, 15, 0, tzinfo=timezone.utc)
+    payload = _tiny_squad("2026/27")
+    payload["userRound"]["fantasyRound"]["isFinalized"] = False
+    payload["userRound"]["fantasyRound"]["startTimestamp"] = int(start.timestamp())
+
+    upcoming = snapshot_from_payload(payload, now=date(2026, 12, 14))
+    live = snapshot_from_payload(payload, now=date(2027, 8, 20))
+    payload["userRound"]["fantasyRound"]["isFinalized"] = True
+    finished = snapshot_from_payload(payload, now=date(2026, 12, 14))
+
+    assert upcoming.gameweek["status"] == "upcoming"
+    assert upcoming.gameweek["startsAt"] == "2027-08-14"
+    assert live.gameweek["status"] == "live"
+    assert finished.gameweek["status"] == "finished"
+
+
+def test_sofascore_missing_season_raises_and_names_the_league():
+    with pytest.raises(ValueError, match="SofaScore premier-league") as exc:
+        snapshot_from_payload(_tiny_squad(None))
+    message = str(exc.value)
+    assert "fantasyCompetition.season" in message
+    assert "2026/27" not in message
+    assert "http" not in message
+
+
+def test_sofascore_calendar_year_is_kept():
+    snapshot = snapshot_from_payload(_tiny_squad("2026"))
+    assert snapshot.competition["season"] == "2026"
+
+
+def test_sofascore_unrecognised_season_names_the_value():
+    with pytest.raises(ValueError, match="Unrecognised season label '2026-27' from SofaScore premier-league"):
+        snapshot_from_payload(_tiny_squad("2026-27"))
+
+
+def test_sofascore_like_export_without_season_raises():
+    payload = {
+        "competition": {"id": 8, "name": "LaLiga", "slug": "laliga"},
+        "round": {"week": 1},
+        "userTeam": {"name": "Season FC"},
+        "lineup": [{"id": "1", "name": "Tester", "position": "M", "fantasyPoints": 1}],
+    }
+    with pytest.raises(ValueError, match="SofaScore laliga"):
+        snapshot_from_payload(payload)
 
 
 def test_meta_file_alone_explains_next_step():

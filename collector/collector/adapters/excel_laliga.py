@@ -8,6 +8,7 @@ from typing import Any
 from openpyxl import load_workbook
 
 from collector.adapters.sofascore import _browser_headers, _http_get
+from collector.seasons import require_season
 from collector.models import (
     PickPayload,
     PlayerPayload,
@@ -22,7 +23,6 @@ SOURCE = "laliga-fantasy"
 EXTERNAL_ID = "oficial"
 DEFAULT_NAME = "LaLiga Fantasy"
 DEFAULT_SLUG = "laliga-fantasy-oficial"
-DEFAULT_SEASON = "2026/27"
 
 # SofaScore player/{id} jersey lookups — shared across every squad row in one import.
 _SHIRT_CACHE: dict[str, int | None] = {}
@@ -86,7 +86,7 @@ def _competition_and_team(workbook: Any) -> tuple[dict[str, Any], dict[str, Any]
         raise ValueError(
             "Competition.teamName is required, or set managerName if the official app has no team name."
         )
-    season = values.get("season") or DEFAULT_SEASON
+    season = _require_sheet_season(values.get("season"))
     name = values.get("competitionName") or DEFAULT_NAME
     return (
         {
@@ -293,6 +293,21 @@ def _transfer_player(
     )
 
 
+def _require_sheet_season(raw: Any) -> str:
+    return require_season(raw, source="laliga-fantasy")
+
+
+def _cell_text(value: Any) -> str:
+    """Excel years often arrive as numbers. Dates and other values stay text for validation."""
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
 def _key_values(sheet: Any) -> dict[str, str]:
     values: dict[str, str] = {}
     for row in sheet.iter_rows(min_row=1, max_col=2, values_only=True):
@@ -302,7 +317,7 @@ def _key_values(sheet: Any) -> dict[str, str]:
         value = row[1]
         if value is None or str(value).strip() == "":
             continue
-        values[key] = str(value).strip()
+        values[key] = _cell_text(value)
     return values
 
 

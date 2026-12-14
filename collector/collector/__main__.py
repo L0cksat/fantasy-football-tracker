@@ -3,7 +3,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -19,6 +21,7 @@ from collector.publisher import BackendPublisher
 from collector.adapters.fpl import fpl_entry_id, pull_fpl
 from collector.adapters.wsl import pull_wsl, wsl_configured
 from collector.pull import adapter_for_target, pull_targets_from_env, run_pull
+from collector.pull_report import execute_pulls, format_pull_summary, pull_exit_code
 
 FPL_SLUG = "premier-league-fantasy"
 WSL_SLUG = "wsl-fantasy"
@@ -203,27 +206,39 @@ def _run_pull_command(args: argparse.Namespace, publisher: BackendPublisher) -> 
             "FPL_ENTRY_ID, or WSL_GAME_TOKEN + WSL_GAMEPLAY_ID."
         )
 
-    pulls: list[dict] = []
+    jobs: list[tuple[str, Callable[[], dict[str, Any]]]] = []
     for target in targets:
-        save_dir = (save_root / target.slug) if save_root is not None else None
-        result = run_pull(
-            adapter_for_target(target),
-            publisher,
-            competition=target.slug,
-            gameweek=args.gameweek,
-            dry_run=args.dry_run,
-            save_dir=save_dir,
+        jobs.append(
+            (
+                target.slug,
+                lambda target=target: _pull_sofascore_target(target, publisher, args, save_root),
+            )
         )
-        pulls.append(
-            {
-                "competition": target.slug,
-                "snapshot": result["snapshot"],
-                "transfers": result["transfers"],
-                "published": result.get("published"),
-            }
-        )
-        if args.dry_run:
-            continue
+    if want_fpl:
+        jobs.append((FPL_SLUG, lambda: _pull_fpl_target(publisher, args, save_root)))
+    if want_wsl:
+        jobs.append((WSL_SLUG, lambda: _pull_wsl_target(publisher, args, save_root)))
+
+    results = execute_pulls(jobs)
+    print(format_pull_summary(results), file=sys.stderr)
+    if args.dry_run:
+        succeeded = [item.payload for item in results if item.ok and item.payload is not None]
+        if succeeded:
+            _emit_dry_run(succeeded)
+    return pull_exit_code(results)
+
+
+def _pull_sofascore_target(target, publisher: BackendPublisher, args: argparse.Namespace, save_root) -> dict[str, Any]:
+    save_dir = (save_root / target.slug) if save_root is not None else None
+    result = run_pull(
+        adapter_for_target(target),
+        publisher,
+        competition=target.slug,
+        gameweek=args.gameweek,
+        dry_run=args.dry_run,
+        save_dir=save_dir,
+    )
+    if not args.dry_run:
         published = result.get("published") or {}
         snapshot_result = published.get("snapshot") or {}
         print(
@@ -238,89 +253,85 @@ def _run_pull_command(args: argparse.Namespace, publisher: BackendPublisher) -> 
             )
         elif not target.transfers_url:
             print(f"{target.slug}: transfers URL is empty; skipped transfers pull.")
+    return {
+        "competition": target.slug,
+        "snapshot": result["snapshot"],
+        "transfers": result["transfers"],
+        "published": result.get("published"),
+    }
 
-    if want_fpl:
-        fpl_dir = (save_root / FPL_SLUG) if save_root is not None else None
-        fpl_result = pull_fpl(
-            publisher,
-            gameweek=args.gameweek,
-            dry_run=args.dry_run,
-            save_dir=fpl_dir,
-        )
-        pulls.append(
-            {
-                "competition": FPL_SLUG,
-                "snapshots": fpl_result["snapshots"],
-                "transfers": fpl_result["transfers"],
-                "published": fpl_result.get("published"),
-            }
-        )
-        if not args.dry_run:
-            published = fpl_result.get("published") or {}
-            for snapshot_result in published.get("snapshots") or []:
-                print(
-                    f"{FPL_SLUG}: ingested competition={snapshot_result.get('competitionId')} "
-                    f"gameweek={snapshot_result.get('gameweek')}"
-                )
-            transfers_result = published.get("transfers")
-            if transfers_result:
-                print(
-                    f"{FPL_SLUG}: ingested transfers competition={transfers_result.get('competitionId')} "
-                    f"rounds={transfers_result.get('rounds')}"
-                )
 
-    if want_wsl:
-        wsl_dir = (save_root / WSL_SLUG) if save_root is not None else None
-        wsl_result = pull_wsl(
-            publisher,
-            gameweek=args.gameweek,
-            dry_run=args.dry_run,
-            save_dir=wsl_dir,
-        )
-        pulls.append(
-            {
-                "competition": WSL_SLUG,
-                "snapshots": wsl_result["snapshots"],
-                "transfers": wsl_result["transfers"],
-                "published": wsl_result.get("published"),
-            }
-        )
-        if not args.dry_run:
-            published = wsl_result.get("published") or {}
-            for snapshot_result in published.get("snapshots") or []:
-                print(
-                    f"{WSL_SLUG}: ingested competition={snapshot_result.get('competitionId')} "
-                    f"gameweek={snapshot_result.get('gameweek')}"
-                )
-            transfers_result = published.get("transfers")
-            if transfers_result:
-                print(
-                    f"{WSL_SLUG}: ingested transfers competition={transfers_result.get('competitionId')} "
-                    f"rounds={transfers_result.get('rounds')}"
-                )
+def _pull_fpl_target(publisher: BackendPublisher, args: argparse.Namespace, save_root) -> dict[str, Any]:
+    fpl_dir = (save_root / FPL_SLUG) if save_root is not None else None
+    fpl_result = pull_fpl(
+        publisher,
+        gameweek=args.gameweek,
+        dry_run=args.dry_run,
+        save_dir=fpl_dir,
+    )
+    if not args.dry_run:
+        _print_multi_ingest(FPL_SLUG, fpl_result.get("published") or {})
+    return {
+        "competition": FPL_SLUG,
+        "snapshots": fpl_result["snapshots"],
+        "transfers": fpl_result["transfers"],
+        "published": fpl_result.get("published"),
+    }
 
-    if args.dry_run:
-        if len(pulls) == 1:
-            only = pulls[0]
-            if "snapshots" in only:
-                payload = {"snapshots": only["snapshots"], "transfers": only["transfers"]}
-            else:
-                payload = {"snapshot": only["snapshot"], "transfers": only["transfers"]}
+
+def _pull_wsl_target(publisher: BackendPublisher, args: argparse.Namespace, save_root) -> dict[str, Any]:
+    wsl_dir = (save_root / WSL_SLUG) if save_root is not None else None
+    wsl_result = pull_wsl(
+        publisher,
+        gameweek=args.gameweek,
+        dry_run=args.dry_run,
+        save_dir=wsl_dir,
+    )
+    if not args.dry_run:
+        _print_multi_ingest(WSL_SLUG, wsl_result.get("published") or {})
+    return {
+        "competition": WSL_SLUG,
+        "snapshots": wsl_result["snapshots"],
+        "transfers": wsl_result["transfers"],
+        "published": wsl_result.get("published"),
+    }
+
+
+def _print_multi_ingest(slug: str, published: dict[str, Any]) -> None:
+    for snapshot_result in published.get("snapshots") or []:
+        print(
+            f"{slug}: ingested competition={snapshot_result.get('competitionId')} "
+            f"gameweek={snapshot_result.get('gameweek')}"
+        )
+    transfers_result = published.get("transfers")
+    if transfers_result:
+        print(
+            f"{slug}: ingested transfers competition={transfers_result.get('competitionId')} "
+            f"rounds={transfers_result.get('rounds')}"
+        )
+
+
+def _emit_dry_run(pulls: list[dict[str, Any]]) -> None:
+    if len(pulls) == 1:
+        only = pulls[0]
+        if "snapshots" in only:
+            payload: dict[str, Any] = {"snapshots": only["snapshots"], "transfers": only["transfers"]}
         else:
-            payload = {
-                "pulls": [
-                    {
-                        "competition": item["competition"],
-                        "snapshot": item.get("snapshot"),
-                        "snapshots": item.get("snapshots"),
-                        "transfers": item["transfers"],
-                    }
-                    for item in pulls
-                ]
-            }
-        json.dump(payload, sys.stdout, indent=2)
-        sys.stdout.write("\n")
-    return 0
+            payload = {"snapshot": only["snapshot"], "transfers": only["transfers"]}
+    else:
+        payload = {
+            "pulls": [
+                {
+                    "competition": item["competition"],
+                    "snapshot": item.get("snapshot"),
+                    "snapshots": item.get("snapshots"),
+                    "transfers": item["transfers"],
+                }
+                for item in pulls
+            ]
+        }
+    json.dump(payload, sys.stdout, indent=2)
+    sys.stdout.write("\n")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,5 @@
+import pytest
+
 from collector.adapters.fpl import (
     catalog_from_bootstrap,
     competition_payload,
@@ -285,3 +287,34 @@ def test_fpl_promoted_vice_captain_uses_multiplier_not_is_captain():
     assert promoted_vice.viceCaptain is False
     assert promoted_vice.points == 6
     assert promoted_vice.breakdown.get("multiplier") == 2
+
+
+def test_fpl_season_comes_from_the_first_deadline():
+    catalog = _catalog()
+    assert catalog["season"] == "2026/27"
+    assert competition_payload("4795659", catalog)["season"] == "2026/27"
+
+
+def test_fpl_missing_deadline_does_not_guess_a_season():
+    with pytest.raises(ValueError, match="GW1 deadline_time"):
+        catalog_from_bootstrap({"teams": [], "elements": [], "events": []})
+    with pytest.raises(ValueError, match="not-a-date"):
+        catalog_from_bootstrap(
+            {"teams": [], "elements": [], "events": [{"id": 1, "deadline_time": "not-a-date"}]}
+        )
+
+
+def test_fpl_season_follows_the_july_boundary():
+    def season(deadline: str) -> str:
+        catalog = catalog_from_bootstrap(
+            {
+                "teams": [],
+                "elements": [],
+                "events": [{"id": 1, "deadline_time": deadline}],
+            }
+        )
+        return catalog["season"]
+
+    assert season("2027-01-01T17:30:00Z") == "2026/27"
+    assert season("2027-05-15T17:30:00Z") == "2026/27"
+    assert season("2027-08-13T17:30:00Z") == "2027/28"

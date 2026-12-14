@@ -13,6 +13,8 @@ export interface Competition {
   countryName: string | null;
   primaryColor: string | null;
   secondaryColor: string | null;
+  /** True for the latest season of this league (source + external id). Past seasons stay listed. */
+  current: boolean;
 }
 
 export interface HomePage {
