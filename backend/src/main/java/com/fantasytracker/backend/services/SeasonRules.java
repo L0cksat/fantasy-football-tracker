@@ -33,6 +33,8 @@ public final class SeasonRules {
 	public static final int CALENDAR_SEASON_END_DAY = 31;
 
 	private static final int SHORT_LABEL_CENTURY = 2000;
+	private static final int MIN_SEASON_YEAR = 2000;
+	private static final int MAX_SEASON_YEAR = 2100;
 
 	private static final Pattern SPLIT_SEASON = Pattern.compile("^(\\d{4})/(\\d{2})$");
 	private static final Pattern SHORT_SPLIT_SEASON = Pattern.compile("^(\\d{2})/(\\d{2})$");
@@ -78,17 +80,39 @@ public final class SeasonRules {
 		String text = label.trim();
 		Matcher split = SPLIT_SEASON.matcher(text);
 		if (split.matches()) {
-			return new Parsed(Integer.parseInt(split.group(1)), false);
+			int start = Integer.parseInt(split.group(1));
+			int endYy = Integer.parseInt(split.group(2));
+			if (!isSplitYear(start, endYy)) {
+				return null;
+			}
+			return new Parsed(start, false);
 		}
 		Matcher shortSplit = SHORT_SPLIT_SEASON.matcher(text);
 		if (shortSplit.matches()) {
-			return new Parsed(SHORT_LABEL_CENTURY + Integer.parseInt(shortSplit.group(1)), false);
+			int start = SHORT_LABEL_CENTURY + Integer.parseInt(shortSplit.group(1));
+			int endYy = Integer.parseInt(shortSplit.group(2));
+			if (!isSplitYear(start, endYy)) {
+				return null;
+			}
+			return new Parsed(start, false);
 		}
 		Matcher calendar = CALENDAR_SEASON.matcher(text);
 		if (calendar.matches()) {
-			return new Parsed(Integer.parseInt(calendar.group(1)), true);
+			int year = Integer.parseInt(calendar.group(1));
+			if (year < MIN_SEASON_YEAR || year > MAX_SEASON_YEAR) {
+				return null;
+			}
+			return new Parsed(year, true);
 		}
 		return null;
+	}
+
+	/** Second year must be the next year, and the start year must sit in 2000–2100. */
+	private static boolean isSplitYear(int start, int endYy) {
+		if (start < MIN_SEASON_YEAR || start > MAX_SEASON_YEAR) {
+			return false;
+		}
+		return endYy == (start + 1) % 100;
 	}
 
 	private record Parsed(int startYear, boolean calendarYear) {

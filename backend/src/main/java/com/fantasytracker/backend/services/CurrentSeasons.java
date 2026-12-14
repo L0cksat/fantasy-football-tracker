@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +24,8 @@ public final class CurrentSeasons {
 
 	private static final Logger log = LoggerFactory.getLogger(CurrentSeasons.class);
 	private static final int UNPARSEABLE_START_YEAR = Integer.MIN_VALUE;
+	/** One warning per league, not one per /competitions or /home request. */
+	private static final Set<String> warnedLeagueKeys = ConcurrentHashMap.newKeySet();
 
 	private CurrentSeasons() {
 	}
@@ -54,20 +57,26 @@ public final class CurrentSeasons {
 		}
 		if (tied.size() > 1) {
 			Competition sample = tied.get(0);
-			if (bestYear == UNPARSEABLE_START_YEAR) {
-				log.warn(
-						"Season labels for {}/{} could not be parsed; using the highest id",
-						sample.getSource(),
-						sample.getExternalId());
-			} else {
-				log.warn(
-						"Season start year {} is tied for {}/{}; using the highest id",
-						bestYear,
-						sample.getSource(),
-						sample.getExternalId());
+			if (warnedLeagueKeys.add(leagueKey(sample))) {
+				if (bestYear == UNPARSEABLE_START_YEAR) {
+					log.warn(
+							"Season labels for {}/{} could not be parsed; using the highest id",
+							sample.getSource(),
+							sample.getExternalId());
+				} else {
+					log.warn(
+							"Season start year {} is tied for {}/{}; using the highest id",
+							bestYear,
+							sample.getSource(),
+							sample.getExternalId());
+				}
 			}
 		}
 		return tied.stream().max(Comparator.comparing(Competition::getId)).orElseThrow();
+	}
+
+	static void resetTieWarnings() {
+		warnedLeagueKeys.clear();
 	}
 
 	private static String leagueKey(Competition competition) {

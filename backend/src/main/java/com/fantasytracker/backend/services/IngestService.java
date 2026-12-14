@@ -73,13 +73,13 @@ public class IngestService {
 	}
 
 	/**
-	 * Transactional so a 409/422 from the season-span guard rolls back the competition
-	 * upsert as well as any later writes. A rejected snapshot leaves existing rows unchanged.
+	 * Transactional so a failure after the first write rolls back. The season-span guard
+	 * runs first and writes nothing: a 409/422 does not insert a row or touch name/slug.
 	 */
 	@Transactional
 	public Long upsertSnapshot(SnapshotRequest request) {
+		assertRoundInsideSeason(request.competition(), request.gameweek());
 		Competition competition = upsertCompetition(request);
-		assertRoundInsideSeason(competition, request.gameweek());
 		Gameweek gameweek = upsertGameweek(competition, request);
 		FantasyTeam team = upsertTeam(competition, request);
 		BigDecimal starterPoints = BigDecimal.ZERO;
@@ -158,14 +158,15 @@ public class IngestService {
 	}
 
 	/**
-	 * Reject round dates that sit outside the stored season span. Rounds with no dates skip
-	 * the check (official LaLiga has none; FPL and WSL often have no {@code endsAt}).
+	 * Reject round dates that sit outside the incoming season span, before any write.
+	 * Rounds with no dates skip the date check (official LaLiga has none; FPL and WSL
+	 * often have no {@code endsAt}). An unparseable label is still rejected.
 	 * A stale split label is caught from 1 August, because July overlaps the next split season.
 	 */
-	private void assertRoundInsideSeason(Competition competition, SnapshotRequest.GameweekPayload gameweek) {
+	private void assertRoundInsideSeason(CompetitionPayload competition, SnapshotRequest.GameweekPayload gameweek) {
 		SeasonRules.Span span;
 		try {
-			span = SeasonRules.spanOf(competition.getSeason());
+			span = SeasonRules.spanOf(competition.season());
 		} catch (SeasonLabelException ex) {
 			throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
 		}
@@ -185,15 +186,15 @@ public class IngestService {
 	}
 
 	private static String outsideSeasonMessage(
-			Competition competition,
+			CompetitionPayload competition,
 			SnapshotRequest.GameweekPayload gameweek,
 			SeasonRules.Span span) {
 		return "Round " + gameweek.number()
 				+ " dates " + formatDates(gameweek.startsAt(), gameweek.endsAt())
-				+ " fall outside season " + competition.getSeason()
+				+ " fall outside season " + competition.season()
 				+ " (" + span.startInclusive() + ".." + span.endInclusive() + ") for "
-				+ competition.getSource() + "/" + competition.getExternalId()
-				+ " " + competition.getSlug()
+				+ competition.source() + "/" + competition.externalId()
+				+ " " + competition.slug()
 				+ ". Season label may be stale.";
 	}
 

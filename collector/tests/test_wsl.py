@@ -181,13 +181,25 @@ def test_get_json_rejected_token_403_raises_before_missing_ok():
 
 
 def test_wsl_season_comes_from_the_deadline():
-    assert competition_payload("gameplay-1", _catalog()["tour"])["season"] == "2026/27"
+    # Fixture shape matches feeds/tour/details after unwrap: deadlineDate is the next matchday.
+    tour = _catalog()["tour"]
+    assert tour["deadlineDate"] == "2026-09-18T18:00:00"
+    assert "currMatchdayId" in tour
+    assert competition_payload("gameplay-1", tour)["season"] == "2026/27"
+
+
+def test_wsl_deadline_in_the_new_year_stays_on_the_season_that_started_in_july():
+    assert competition_payload("gameplay-1", {"deadlineDate": "2027-01-10T18:00:00", "tourName": "WSL Fantasy"})[
+        "season"
+    ] == "2026/27"
+    assert competition_payload("gameplay-1", {"deadlineDate": "2027-05-16T18:00:00"})["season"] == "2026/27"
+    assert competition_payload("gameplay-1", {"deadlineDate": "2027-08-20T18:00:00"})["season"] == "2027/28"
 
 
 def test_wsl_missing_deadline_does_not_guess_a_season():
-    with pytest.raises(ValueError, match=r"tour.deadlineDate \(missing\)"):
+    with pytest.raises(ValueError, match="WSL tour.deadlineDate"):
         competition_payload("gameplay-1", {})
-    with pytest.raises(ValueError, match="tour.deadlineDate \\(soon\\)"):
+    with pytest.raises(ValueError, match="soon"):
         competition_payload("gameplay-1", {"deadlineDate": "soon"})
 
 

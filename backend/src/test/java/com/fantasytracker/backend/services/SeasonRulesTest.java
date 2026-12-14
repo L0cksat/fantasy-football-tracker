@@ -50,4 +50,14 @@ class SeasonRulesTest {
 		SeasonLabelException ex = assertThrows(SeasonLabelException.class, () -> SeasonRules.spanOf("2026-27"));
 		assertTrue(ex.getMessage().contains("2026-27"));
 	}
+
+	@Test
+	void splitLabelMustBeConsecutiveAndInsideTheYearRange() {
+		assertTrue(SeasonRules.startYear("2026/28").isEmpty());
+		assertTrue(SeasonRules.startYear("9999/00").isEmpty());
+		assertTrue(SeasonRules.startYear("0000").isEmpty());
+		assertThrows(SeasonLabelException.class, () -> SeasonRules.spanOf("2026/28"));
+		assertThrows(SeasonLabelException.class, () -> SeasonRules.spanOf("9999/00"));
+		assertThrows(SeasonLabelException.class, () -> SeasonRules.spanOf("0000"));
+	}
 }

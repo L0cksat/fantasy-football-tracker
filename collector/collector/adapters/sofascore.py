@@ -20,7 +20,7 @@ from collector.models import (
     TransferRound,
     TransfersBatch,
 )
-from collector.seasons import SeasonLabelError, normalize_season_label
+from collector.seasons import require_season
 
 CLUB_BY_ID = {
     # Premier League
@@ -522,19 +522,7 @@ def _first_unique_tournament(squad: dict[str, Any]) -> dict[str, Any]:
 
 def _normalize_season(year: Any, *, league: str) -> str:
     """Normalise a SofaScore season. Missing or unreadable values fail the league."""
-    if year is None or (isinstance(year, str) and not year.strip()):
-        shown = "missing" if year is None else repr(year)
-        raise ValueError(
-            f"SofaScore {league}: season missing or unreadable in fantasyCompetition.season ({shown}). "
-            "Refusing to guess the season; check the competition JSON."
-        )
-    try:
-        return normalize_season_label(year)
-    except SeasonLabelError:
-        shown = str(year).strip()
-        raise ValueError(
-            f"Unrecognised season label '{shown}' from SofaScore {league}; expected YYYY/YY or YYYY."
-        ) from None
+    return require_season(year, source=f"SofaScore {league} fantasyCompetition.season")
 
 
 def _date_from_timestamp(value: Any) -> str | None:

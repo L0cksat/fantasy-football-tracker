@@ -296,9 +296,25 @@ def test_fpl_season_comes_from_the_first_deadline():
 
 
 def test_fpl_missing_deadline_does_not_guess_a_season():
-    with pytest.raises(ValueError, match="missing GW1 deadline_time"):
+    with pytest.raises(ValueError, match="GW1 deadline_time"):
         catalog_from_bootstrap({"teams": [], "elements": [], "events": []})
-    with pytest.raises(ValueError, match="missing GW1 deadline_time"):
+    with pytest.raises(ValueError, match="not-a-date"):
         catalog_from_bootstrap(
             {"teams": [], "elements": [], "events": [{"id": 1, "deadline_time": "not-a-date"}]}
         )
+
+
+def test_fpl_season_follows_the_july_boundary():
+    def season(deadline: str) -> str:
+        catalog = catalog_from_bootstrap(
+            {
+                "teams": [],
+                "elements": [],
+                "events": [{"id": 1, "deadline_time": deadline}],
+            }
+        )
+        return catalog["season"]
+
+    assert season("2027-01-01T17:30:00Z") == "2026/27"
+    assert season("2027-05-15T17:30:00Z") == "2026/27"
+    assert season("2027-08-13T17:30:00Z") == "2027/28"

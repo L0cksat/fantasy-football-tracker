@@ -651,6 +651,7 @@ class ApiSliceTest {
 
 	@Test
 	void rejectedSnapshotRollsBackExistingRows() throws Exception {
+		JsonNode competitionBefore = competitionRow(1L);
 		String teamBefore = mockMvc.perform(get("/api/v1/competitions/1/team").param("gameweek", "1"))
 				.andExpect(status().isOk())
 				.andReturn()
@@ -683,6 +684,59 @@ class ApiSliceTest {
 		assertEquals(teamBefore, teamAfter);
 		assertEquals(totalsBefore, totalsAfter);
 		assertEquals(countBefore, competitionCount());
+		JsonNode competitionAfter = competitionRow(1L);
+		assertEquals(competitionBefore.path("name").asText(), competitionAfter.path("name").asText());
+		assertEquals(competitionBefore.path("slug").asText(), competitionAfter.path("slug").asText());
+		assertEquals("Premier League", competitionAfter.path("name").asText());
+		assertEquals("premier-league", competitionAfter.path("slug").asText());
+	}
+
+	@Test
+	void julyThirtyFirstIsAcceptedAndAugustFirstIsConflict() throws Exception {
+		mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"span-boundary", "2026/27", "span-boundary", 1,
+								"2027-07-31", "2027-07-31", "Boundary FC")))
+				.andExpect(status().isCreated());
+
+		MvcResult rejected = mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"span-boundary", "2026/27", "span-boundary", 2,
+								"2027-08-01", "2027-08-01", "Boundary FC")))
+				.andExpect(status().isConflict())
+				.andReturn();
+		String body = rejected.getResponse().getContentAsString();
+		assertTrue(body.contains("2027-08-01"));
+		assertTrue(body.contains("fall outside season 2026/27"));
+		assertTrue(body.contains("2027-07-31"));
+	}
+
+	@Test
+	void badLabelWithNullDatesIsUnprocessable() throws Exception {
+		int before = competitionCount();
+		MvcResult rejected = mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"bad-null-dates", "2026-27", "bad-null-dates", 1,
+								null, null, "Bad Null FC")))
+				.andExpect(status().isUnprocessableEntity())
+				.andReturn();
+		assertTrue(rejected.getResponse().getContentAsString().contains("Unrecognised season label '2026-27'"));
+		assertEquals(before, competitionCount());
+		mockMvc.perform(get("/api/v1/competitions"))
+				.andExpect(jsonPath("$[?(@.externalId=='bad-null-dates')]").isEmpty());
+	}
+
+	@Test
+	void missingCompetitionErrorBodyIsStatusAndMessage() throws Exception {
+		MvcResult result = mockMvc.perform(get("/api/v1/competitions/999999/team"))
+				.andExpect(status().isNotFound())
+				.andReturn();
+		JsonNode body = new ObjectMapper().readTree(result.getResponse().getContentAsString());
+		assertEquals(404, body.path("status").asInt());
+		assertTrue(body.path("message").asText().contains("Competition not found"));
 	}
 
 	@Test
@@ -773,6 +827,20 @@ class ApiSliceTest {
 				.getResponse()
 				.getContentAsString();
 		return new ObjectMapper().readTree(body).size();
+	}
+
+	private JsonNode competitionRow(long id) throws Exception {
+		String body = mockMvc.perform(get("/api/v1/competitions"))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		for (JsonNode row : new ObjectMapper().readTree(body)) {
+			if (row.path("id").asLong() == id) {
+				return row;
+			}
+		}
+		throw new AssertionError("No competition id " + id);
 	}
 
 	private long competitionId(String source, String externalId, String season) throws Exception {

@@ -112,8 +112,8 @@ Why it exists: one read model for the homepage so Angular does not assemble bran
 
 Why it exists: one upsert path for SofaScore, FPL, WSL, and Excel so the dashboard schema stays stable.
 
-- **`upsertSnapshot`** — `@Transactional`. Upserts the competition, then `assertRoundInsideSeason`, then the gameweek, team, picks, and scores. A 409/422 rolls the whole snapshot back, including the competition write, so existing rows stay unchanged. Team points come from the request or from starter points after `CaptainScoring.effective`.
-- **`assertRoundInsideSeason`** — every non-null `startsAt` / `endsAt` must sit inside `SeasonRules.spanOf` the stored label. No dates → skip (official LaLiga; FPL/WSL often have no `endsAt`). Out of span → **409** with the round, the dates, the label, and the span. Unparseable label → **422**. Split `YYYY/YY` is 1 July through 31 July of the next year; a stale split label is caught from **1 August** because July overlaps the next split season. Calendar `YYYY` is 1 January through 31 January of the next year. `ApiExceptionHandler` puts that reason in the JSON `message` field.
+- **`upsertSnapshot`** — `@Transactional`. `assertRoundInsideSeason` runs **before** `upsertCompetition`, so a 409/422 writes nothing (no new row, no name/slug change). A later failure still rolls back. Team points come from the request or from starter points after `CaptainScoring.effective`.
+- **`assertRoundInsideSeason`** — every non-null `startsAt` / `endsAt` must sit inside `SeasonRules.spanOf` the incoming label. No dates skip the date check (official LaLiga; FPL/WSL often have no `endsAt`) but a bad label is still **422**. Out of span → **409** with the round, the dates, the label, and the span. Split `YYYY/YY` is 1 July through 31 July of the next year; a stale split label is caught from **1 August** because July overlaps the next split season. Calendar `YYYY` is 1 January through 31 January of the next year. The second year of a split label must be the next year, and the year must be 2000–2100. `ApiExceptionHandler` is app-wide: every `ResponseStatusException` (including 404) is `{status, message}`.
 - **`upsertTransfers`** — `requireExistingCompetition` first (**409** “Ingest the squad snapshot first” when that `(source, externalId, season)` row is missing). Transfers never create a competition and do not rewrite the competition row. Then replaces that week’s transfer rows and applies `transferPenalty` onto `TeamGameweekScore`.
 - **`removeSeedPlayers`** — cleanup for `seed-*` ids.
 - **`findAllCompetitions`** — used by tests/tooling.
@@ -127,7 +127,7 @@ Why it exists: one upsert path for SofaScore, FPL, WSL, and Excel so the dashboa
 
 Why it exists: GET payloads include derived media (crest, portrait, colours) and captain **display** points without the frontend knowing chips.
 
-- **`listCompetitions`** — all competitions (every season) with branding, distinct gameweek numbers, and `current`. `CurrentSeasons` marks one row per `(source, externalId)`: latest season start year (`2026` and `2026/27` both start in 2026); a tie uses the highest id and logs a warning.
+- **`listCompetitions`** — all competitions (every season) with branding, distinct gameweek numbers, and `current`. `CurrentSeasons` marks one row per `(source, externalId)`: latest season start year (`2026` and `2026/27` both start in 2026); a tie uses the highest id and logs a warning once per league key.
 - **`teamView` / `gameweekView`** — same builder; `teamView` picks latest week if unspecified.
 - **`compare`** — players in either week; points use captain multiplier per week’s triple-captain flag; club via `clubOf`.
 - **`totals`** — ordered week scores + season total; each `GameweekTotal` includes **`status`** so the UI can filter unfinished open shells for lowest-week.
@@ -419,7 +419,7 @@ Why: replay **your** Network JSON URLs with your cookie; impersonate Chrome (`cu
 - **`is_transfers_export` / `transfers_from_payload`**
 - **`_from_canonical` / `_from_sofascore_squad` / `_from_sofascore_like`**
 - **`_injured_from_sofascore` / `_first_unique_tournament` / `_normalize_season` / `_date_from_timestamp`**
-- **`_normalize_season`** — `collector.seasons.normalize_season_label`. Missing or unreadable `fantasyCompetition.season` raises `ValueError` naming the league slug. It does not default to `2026/27` and it does not print the competition URL.
+- **`_normalize_season`** — `collector.seasons.require_season`. Missing or unreadable `fantasyCompetition.season` raises naming the league slug. It does not default to `2026/27` and it does not print the competition URL.
 - **`_transfer_player` / `_club_external_id` / `_optional_float` / `_optional_int`**
 - **`SofaScoreSessionError`** — 401 → refresh `SOFASCORE_SESSION`.
 - **`SofaScoreAdapter`**
@@ -464,7 +464,7 @@ Public `fantasy.premierleague.com/api`. No cookie.
 - **`_display_name`** — prefer SofaScore `playerName`, then FPL `first_name` + `second_name`, then `web_name` (dashboard shows full names, not “Virgil” / “Gabriel”).
 - **`_resolve_sofascore_player` / `_sofascore_player_id`** — cache hit rows for id + name; legacy id cache kept for injury overlays.
 - **`_optional_shirt` / `_safe_round_overlay` / `_current_injured_ids`**
-- **`_event_status` / `_season` / `_price`** — `_season` reads the first event `deadline_time` (`YYYY/YY`). No deadline → error, no guessed year. Prices are tenths of a million.
+- **`_event_status` / `_season` / `_price`** — `_season` reads the first event `deadline_time` and calls `split_season_for` (July starts the season). No deadline → error, no guessed year. Prices are tenths of a million.
 - **`_optional_float` / `_get_json` / `_save_json`**
 
 Captain live points are **raw**; dashboard ×2.
@@ -478,7 +478,7 @@ Auth is request header **`x-game-token`** (env `WSL_GAME_TOKEN`, fallback `WSL_B
 - **`_pick_from_wsl` / `_player_from_row` / `_sofascore_player_id` / `_transfer_player`**
 - **`_display_name`** — prefer SofaScore `playerName` from the unique-tournament cache when present (WSL feed often has short/incomplete names).
 - **`_current_injured_ids` / `_safe_round_overlay` / `_safe_wsl_players`** — overlay 1044 + 10553.
-- **`_gameweek_status` / `_starts_at` / `_season`** — `_season` reads `tour.deadlineDate`. A missing or non-date value raises and names that field.
+- **`_gameweek_status` / `_starts_at` / `_season`** — `_season` reads `tour.deadlineDate` (next matchday deadline from `feeds/tour/details`) through `split_season_for`. January–June stay on the season that started the previous July. A missing or non-date value raises and names that field.
 - **`_raw_points`** — my-team `totalPoints` **already includes captain ×2**; store half so the API does not double again.
 - **`_team_points` / `_position_name` / `_short_id` / `_index` / `_optional_float` / `_feed_value` / `_get_json` / `_save_json`**
 
@@ -507,9 +507,9 @@ App-only game (100M€ market, XI + unused squad, unpaired buys/sells, no captai
 
 ### Season labels (`seasons.py`) and pull summary (`pull_report.py`)
 
-- **`normalize_season_label` / `require_season`** — `YYYY/YY`, `YY/YY` → `20YY/YY`, `YYYY`. Anything else is `SeasonLabelError`.
-- **`isolate_league_pull` / `execute_pulls` / `format_pull_summary` / `pull_exit_code`** — one callable per league. `public_failure` strips `http(s)` URLs before the summary is printed.
-- **`pull.cmd`** — `py -3.13`, log `cache\pull-YYYY-MM-DD.log`.
+- **`normalize_season_label` / `require_season`** — `YYYY/YY` (second year is start+1, years 2000–2100), `YY/YY` → `20YY/YY`, `YYYY`. Anything else is `SeasonLabelError`. `require_season(raw, source=)` is the only missing/unrecognised message. `split_season_for` is the July rule for FPL and WSL dates.
+- **`isolate_league_pull` / `execute_pulls` / `format_pull_summary` / `pull_exit_code`** — one callable per league. `public_failure` reports `requests` / curl_cffi / urllib3 as class name plus HTTP status (no raw message). A backend `ValueError` that starts with `Backend rejected ingest with HTTP` keeps the JSON reason.
+- **`pull.cmd`** — `.venv\Scripts\python.exe` if present, else `py -3.13`. Log `cache\pull-YYYY-MM-DD.log`. `LOG_RETENTION_DAYS` is 30.
 
 ---
 

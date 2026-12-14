@@ -8,7 +8,7 @@ from typing import Any
 from openpyxl import load_workbook
 
 from collector.adapters.sofascore import _browser_headers, _http_get
-from collector.seasons import SeasonLabelError, normalize_season_label
+from collector.seasons import require_season
 from collector.models import (
     PickPayload,
     PlayerPayload,
@@ -294,17 +294,7 @@ def _transfer_player(
 
 
 def _require_sheet_season(raw: Any) -> str:
-    if raw is None or str(raw).strip() == "":
-        raise ValueError(
-            "Competition sheet: 'season' is required (e.g. 2026/27). Fill it in and re-import."
-        )
-    try:
-        return normalize_season_label(raw)
-    except SeasonLabelError:
-        shown = str(raw).strip()
-        raise ValueError(
-            f"Unrecognised season label '{shown}' from laliga-fantasy; expected YYYY/YY or YYYY."
-        ) from None
+    return require_season(raw, source="laliga-fantasy")
 
 
 def _cell_text(value: Any) -> str:

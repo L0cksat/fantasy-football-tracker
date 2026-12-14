@@ -21,7 +21,7 @@ from collector.adapters.sofascore_round import (
     fetch_injured_player_ids,
     fetch_round_overlay,
 )
-from collector.seasons import normalize_season_label
+from collector.seasons import split_season_for
 from collector.models import (
     PickPayload,
     PlayerPayload,
@@ -498,12 +498,13 @@ def _starts_at(number: int, fixtures: list[dict[str, Any]]) -> str | None:
 
 
 def _season(tour: dict[str, Any]) -> str:
-    deadline = str(tour.get("deadlineDate") or "")
-    if len(deadline) < 4 or not deadline[:4].isdigit():
-        shown = deadline if deadline else "missing"
-        raise ValueError(f"WSL: cannot determine season from tour.deadlineDate ({shown}).")
-    year = int(deadline[:4])
-    return normalize_season_label(f"{year}/{str(year + 1)[2:]}")
+    """Season from ``tour.deadlineDate``.
+
+    That field is the next matchday deadline, not the season start. ``feeds/tour/details``
+    unwraps to this object (``deadlineDate``, ``currMatchdayId``, ``tourName``). A January
+    deadline still belongs to the season that opened the previous July.
+    """
+    return split_season_for(tour.get("deadlineDate"), source="WSL tour.deadlineDate")
 
 
 def _raw_points(value: Any, captain: bool) -> float:

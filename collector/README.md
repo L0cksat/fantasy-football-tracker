@@ -59,6 +59,6 @@ cd collector
 powershell -ExecutionPolicy Bypass -File .\register-weekly-task.ps1
 ```
 
-Default: every **Monday 21:00**. Override with `-Day TUE -Time 20:00`. `pull.cmd` runs `py -3.13` (this PC's `py -3` is 3.15 and has no collector dependencies) and appends each run to `collector/cache/pull-YYYY-MM-DD.log`.
+Default: every **Monday 21:00**. Override with `-Day TUE -Time 20:00`. `pull.cmd` runs `collector\.venv\Scripts\python.exe` when it exists, otherwise `py -3.13`, and appends each run to `collector/cache/pull-YYYY-MM-DD.log`. Logs older than 30 days are deleted.
 
 Season labels are required. SofaScore, FPL, WSL, and the LaLiga workbook fail that league when the season is missing or not `YYYY/YY`, `YY/YY`, or `YYYY` (calendar-year leagues). `pull` finishes the other leagues, prints `Pull summary: N ok, M failed`, and exits non-zero if any league failed. The summary does not include request URLs.

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Set;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
@@ -17,6 +18,11 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
 class CurrentSeasonsTest {
+
+	@BeforeEach
+	void resetWarnings() {
+		CurrentSeasons.resetTieWarnings();
+	}
 
 	@Test
 	void latestStartYearIsCurrentAndPastSeasonsAreNot() {
@@ -42,10 +48,13 @@ class CurrentSeasonsTest {
 		try {
 			Set<Long> current = CurrentSeasons.currentIds(List.of(split, calendar));
 			assertEquals(Set.of(14L), current);
-			assertTrue(appender.list.stream().anyMatch(event ->
-					event.getLevel() == Level.WARN
+			CurrentSeasons.currentIds(List.of(split, calendar));
+			long warnings = appender.list.stream()
+					.filter(event -> event.getLevel() == Level.WARN
 							&& event.getFormattedMessage().contains("2026")
-							&& event.getFormattedMessage().contains("sofascore/17")));
+							&& event.getFormattedMessage().contains("sofascore/17"))
+					.count();
+			assertEquals(1, warnings);
 		} finally {
 			logger.detachAppender(appender);
 			logger.setLevel(previous);

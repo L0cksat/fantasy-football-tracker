@@ -1,3 +1,6 @@
+from requests.exceptions import ConnectionError as RequestsConnectionError
+from requests.exceptions import HTTPError
+
 from collector.pull_report import execute_pulls, format_pull_summary, isolate_league_pull, pull_exit_code
 
 
@@ -62,6 +65,50 @@ def test_isolate_league_pull_catches_any_exception():
     assert result.ok is False
     assert result.competition == "bundesliga"
     assert "season" in (result.error or "")
+
+
+def test_requests_connection_error_does_not_leak_the_token():
+    secret = "abc-secret-token"
+    message = (
+        "HTTPSConnectionPool(host='www.sofascore.com', port=443): Max retries exceeded "
+        f"with url: /api/v1/fantasy/user-competition/12345678?token={secret} (Caused by SSLError)"
+    )
+
+    def boom():
+        raise RequestsConnectionError(message)
+
+    result = isolate_league_pull("premier-league", boom)
+    summary = format_pull_summary([result])
+    assert result.error == "ConnectionError"
+    assert secret not in (result.error or "")
+    assert "12345678" not in (result.error or "")
+    assert "with url:" not in (result.error or "")
+    assert "premier-league" in summary
+    assert secret not in summary
+    assert "12345678" not in summary
+
+
+def test_requests_http_error_reports_status_only():
+    response = type("Response", (), {"status_code": 403})()
+
+    def boom():
+        raise HTTPError("403 Client Error for url: https://example.test/squad?token=abc-secret-token", response=response)
+
+    result = isolate_league_pull("laliga", boom)
+    assert result.error == "HTTPError HTTP 403"
+    assert "token" not in (result.error or "")
+    assert "laliga" in format_pull_summary([result])
+
+
+def test_backend_rejection_message_is_kept():
+    def boom():
+        raise ValueError(
+            "Backend rejected ingest with HTTP 409: Round 1 dates fall outside season 2026/27"
+        )
+
+    result = isolate_league_pull("wsl-fantasy", boom)
+    assert "fall outside season 2026/27" in (result.error or "")
+    assert "409" in (result.error or "")
 
 
 def test_isolate_league_pull_does_not_swallow_success_payload():

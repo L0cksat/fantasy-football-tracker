@@ -191,7 +191,7 @@ def test_blank_season_cell_raises(tmp_path: Path):
     sheet["B2"] = "Los Oficiales"
     _one_squad_row(book)
     book.save(path)
-    with pytest.raises(ValueError, match="season' is required"):
+    with pytest.raises(ValueError, match="laliga-fantasy: season missing"):
         load_workbook_payloads(path)
 
 

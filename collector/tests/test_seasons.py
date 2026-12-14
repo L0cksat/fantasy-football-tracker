@@ -1,6 +1,6 @@
 import pytest
 
-from collector.seasons import SeasonLabelError, normalize_season_label, require_season
+from collector.seasons import SeasonLabelError, normalize_season_label, require_season, split_season_for
 
 
 @pytest.mark.parametrize(
@@ -18,10 +18,26 @@ def test_normalize_season_label_accepts_known_forms(raw, expected):
     assert normalize_season_label(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["2026-27", "2026/2027", "season", "26/2027", "", None, True, 2026.5])
+@pytest.mark.parametrize(
+    "raw",
+    ["2026-27", "2026/2027", "season", "26/2027", "2026/28", "9999/00", "0000", "", None, True, 2026.5],
+)
 def test_normalize_season_label_rejects_anything_else(raw):
     with pytest.raises(SeasonLabelError):
         normalize_season_label(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2027-01-10T18:00:00", "2026/27"),
+        ("2027-05-16T18:00:00", "2026/27"),
+        ("2027-08-20T18:00:00", "2027/28"),
+        ("2026-08-21T17:30:00Z", "2026/27"),
+    ],
+)
+def test_split_season_for_uses_july_as_the_season_start(raw, expected):
+    assert split_season_for(raw, source="test") == expected
 
 
 def test_require_season_names_the_source_and_the_bad_value():

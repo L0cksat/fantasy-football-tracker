@@ -20,7 +20,7 @@ from collector.adapters.sofascore_round import (
     fetch_injured_player_ids,
     fetch_round_overlay,
 )
-from collector.seasons import normalize_season_label
+from collector.seasons import require_season, split_season_for
 from collector.models import (
     PickPayload,
     PlayerPayload,
@@ -430,23 +430,17 @@ def _event_status(event: dict[str, Any]) -> str:
     return "upcoming"
 
 
+_FPL_SEASON_SOURCE = "FPL bootstrap events (GW1 deadline_time)"
+
+
 def _season(events: list[dict[str, Any]]) -> str:
-    deadline = str((events[0] if events else {}).get("deadline_time") or "")
-    if len(deadline) < 4 or not deadline[:4].isdigit():
-        raise ValueError(
-            "FPL: cannot determine season from bootstrap events (missing GW1 deadline_time)."
-        )
-    year = int(deadline[:4])
-    return normalize_season_label(f"{year}/{str(year + 1)[2:]}")
+    """Season from the first bootstrap event (GW1 when the list is in order)."""
+    deadline = (events[0] if events else {}).get("deadline_time")
+    return split_season_for(deadline, source=_FPL_SEASON_SOURCE)
 
 
 def _require_catalog_season(catalog: dict[str, Any]) -> str:
-    season = catalog.get("season")
-    if not season:
-        raise ValueError(
-            "FPL: cannot determine season from bootstrap events (missing GW1 deadline_time)."
-        )
-    return normalize_season_label(season)
+    return require_season(catalog.get("season"), source=_FPL_SEASON_SOURCE)
 
 
 def _price(value: Any) -> float | None:
