@@ -781,7 +781,7 @@ class ApiSliceTest {
 	}
 
 	@Test
-	void unscoredNewSeasonStaysOffHomeUntilItScores() throws Exception {
+	void upcomingPointsDoNotMakeNewSeasonCurrentUntilTheRoundIsLive() throws Exception {
 		String created = mockMvc.perform(post("/api/v1/ingest/snapshots")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(datedSnapshot(
@@ -797,7 +797,7 @@ class ApiSliceTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(datedSnapshot(
 								"rollover", "2027/28", "rollover", 1,
-								"2027-08-14", "2027-08-17", "Rollover FC", "upcoming", "0")))
+								"2027-08-14", "2027-08-17", "Rollover FC", "upcoming", "8")))
 				.andExpect(status().isCreated())
 				.andReturn()
 				.getResponse()

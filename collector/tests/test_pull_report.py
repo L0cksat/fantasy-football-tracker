@@ -2,6 +2,7 @@ from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import HTTPError
 
 from collector.pull_report import execute_pulls, format_pull_summary, isolate_league_pull, pull_exit_code
+from collector.seasons import SeasonLabelError
 
 
 def test_pull_isolation_continues_after_one_league_fails():
@@ -13,7 +14,7 @@ def test_pull_isolation_continues_after_one_league_fails():
 
     def bad_laliga():
         called.append("laliga")
-        raise ValueError(
+        raise SeasonLabelError(
             "SofaScore laliga: season missing or unreadable in fantasyCompetition.season (missing)."
         )
 
@@ -34,8 +35,8 @@ def test_pull_isolation_continues_after_one_league_fails():
     assert results[1].ok is False
     assert "SofaScore laliga" in (results[1].error or "")
     assert results[2].ok is False
+    assert results[2].error == "RuntimeError"
     assert "4795659" not in (results[2].error or "")
-    assert "[redacted-url]" in (results[2].error or "")
     assert pull_exit_code(results) == 1
 
     summary = format_pull_summary(results)
@@ -64,7 +65,8 @@ def test_isolate_league_pull_catches_any_exception():
     result = isolate_league_pull("bundesliga", missing_key)
     assert result.ok is False
     assert result.competition == "bundesliga"
-    assert "season" in (result.error or "")
+    assert result.error == "KeyError"
+    assert "season" not in (result.error or "")
 
 
 def test_requests_connection_error_does_not_leak_the_token():
@@ -98,6 +100,24 @@ def test_requests_http_error_reports_status_only():
     assert result.error == "HTTPError HTTP 403"
     assert "token" not in (result.error or "")
     assert "laliga" in format_pull_summary([result])
+
+
+def test_generic_exception_drops_token_and_url():
+    secret = "abc-secret-token"
+
+    def boom():
+        raise RuntimeError(
+            f"failed calling https://example.test/user/12345678?token={secret} with url: /api/secret"
+        )
+
+    result = isolate_league_pull("serie-a", boom)
+    summary = format_pull_summary([result])
+    assert result.error == "RuntimeError"
+    assert secret not in (result.error or "")
+    assert "12345678" not in (result.error or "")
+    assert "https://" not in summary
+    assert "with url:" not in summary
+    assert "serie-a: failed - RuntimeError" in summary
 
 
 def test_backend_rejection_message_is_kept():

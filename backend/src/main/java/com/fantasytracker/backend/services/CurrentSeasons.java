@@ -13,7 +13,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fantasytracker.backend.entities.Competition;
-import com.fantasytracker.backend.repositories.GameweekRepository;
 import com.fantasytracker.backend.repositories.TeamGameweekScoreRepository;
 
 /**
@@ -26,8 +25,10 @@ import com.fantasytracker.backend.repositories.TeamGameweekScoreRepository;
  *
  * <p>A newer row with no scored round does not take over: the previous season stays
  * current, so the homepage does not go empty when the next season is ingested in August.
- * A league with only one row is current even if that row has not scored yet.
- * A scored round is a gameweek whose status is {@code finished}, or a team score above zero.
+ * A league whose rows are all unscored uses the newest row (latest start year, tie highest id).
+ * One row is therefore current even before it scores.
+ * A scored round is {@code live} or {@code finished} and has points above zero.
+ * {@code upcoming} does not count, even with points.
  */
 public final class CurrentSeasons {
 
@@ -39,13 +40,8 @@ public final class CurrentSeasons {
 	private CurrentSeasons() {
 	}
 
-	public static Set<Long> withScoredRound(
-			GameweekRepository gameweeks,
-			TeamGameweekScoreRepository scores) {
-		Set<Long> ids = new HashSet<>();
-		ids.addAll(gameweeks.findCompetitionIdsWithFinishedStatus());
-		ids.addAll(scores.findCompetitionIdsWithPositivePoints());
-		return ids;
+	public static Set<Long> withScoredRound(TeamGameweekScoreRepository scores) {
+		return new HashSet<>(scores.findCompetitionIdsWithScoredRound());
 	}
 
 	public static Set<Long> currentIds(List<Competition> competitions, Set<Long> scoredCompetitionIds) {
@@ -62,21 +58,19 @@ public final class CurrentSeasons {
 	}
 
 	/**
-	 * Newest scored season, walking back past newer rows that have not scored.
-	 * The last remaining row is current even when it has not scored, which covers a
-	 * league that only has one season.
+	 * Latest scored season. When none of the rows have scored, the newest row stays current.
 	 */
 	static Competition selectCurrent(List<Competition> group, Set<Long> scoredIds) {
-		List<Competition> remaining = new ArrayList<>(group);
-		while (remaining.size() > 1) {
-			Competition newest = newestOf(remaining);
-			if (scoredIds.contains(newest.getId())) {
-				return newest;
+		List<Competition> scored = new ArrayList<>();
+		for (Competition competition : group) {
+			if (scoredIds.contains(competition.getId())) {
+				scored.add(competition);
 			}
-			Long newestId = newest.getId();
-			remaining.removeIf(item -> newestId.equals(item.getId()));
 		}
-		return remaining.get(0);
+		if (scored.isEmpty()) {
+			return newestOf(group);
+		}
+		return newestOf(scored);
 	}
 
 	private static Competition newestOf(List<Competition> group) {

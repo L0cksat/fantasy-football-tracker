@@ -84,7 +84,7 @@ Frontend-only surface for the leagues dashboard.
 
 Why it exists: one read model for the homepage so Angular does not assemble brands/POTW/all-time leaders/standings from many competition calls.
 
-- **`homePage`** — loads every competition, then keeps **current** seasons only (`CurrentSeasons`). Current is the latest season that has a scored round (gameweek `finished`, or team points &gt; 0). A newer unscored row leaves the previous season current. A league with one row is current even when it has not scored. Default prefers the current SofaScore `premier-league` row, else the first current row. Unique `LeagueBrand`s keyed by `CompetitionBranding.brandKey`. One `PlayerOfTheWeek` and one `AllTimeHighestScorer` per **current** competition that has data. Standings (latest week, Europe season, Americas season) are current seasons only. Past seasons stay on `GET /competitions` and open from `?competition=<id>`.
+- **`homePage`** — loads every competition, then keeps **current** seasons only (`CurrentSeasons`). Current is the latest season with a scored round: status `live` or `finished` and team points &gt; 0. `upcoming` does not count. A newer unscored row leaves the previous season current. If every row is unscored, the newest row is current. Default prefers the current SofaScore `premier-league` row, else the first current row. Unique `LeagueBrand`s keyed by `CompetitionBranding.brandKey`. One `PlayerOfTheWeek` and one `AllTimeHighestScorer` per **current** competition that has data. Standings (latest week, Europe season, Americas season) are current seasons only. Past seasons stay on `GET /competitions` and open from `?competition=<id>`.
 - **`playerOfTheWeek(Competition)`** — resolves latest scored gameweek; picks the squad row with max `CaptainScoring.effective(raw, captain, tripleCaptain)`; club / shirt / crest prefer **pick-scoped** fields, then fall back to `Player`.
 - **`allTimeHighestScorer(Competition)`** — for the competition’s tracked team, sum captain-effective points across every week each player was in XI or bench; return the max (name tie-break); presentation club/shirt/crest from the player’s **latest** pick week.
 - **`latestWeekStanding` / `seasonTotalStanding` / `rankStandings`** — build `LeagueStanding` rows (logo + brand colours + points); season totals only sum weeks that pass `isScoringComplete`; Americas vs Europe via `CompetitionBranding.isAmericas` (MLS + Brasileirão).
@@ -127,7 +127,7 @@ Why it exists: one upsert path for SofaScore, FPL, WSL, and Excel so the dashboa
 
 Why it exists: GET payloads include derived media (crest, portrait, colours) and captain **display** points without the frontend knowing chips.
 
-- **`listCompetitions`** — all competitions (every season) with branding, distinct gameweek numbers, and `current`. `CurrentSeasons` marks one row per `(source, externalId)`: the latest start year that has a scored round (`2026` and `2026/27` both start in 2026). A newer row with no scored round is skipped. One row is current even if it has not scored. A tie uses the highest id and logs a warning once per league key.
+- **`listCompetitions`** — all competitions (every season) with branding, distinct gameweek numbers, and `current`. `CurrentSeasons` marks one row per `(source, externalId)`: the latest start year with a scored round (`live` or `finished`, and points &gt; 0). `upcoming` is ignored. A newer row with no scored round is skipped. If none have scored, the newest row is current. A tie uses the highest id and logs a warning once per league key.
 - **`teamView` / `gameweekView`** — same builder; `teamView` picks latest week if unspecified.
 - **`compare`** — players in either week; points use captain multiplier per week’s triple-captain flag; club via `clubOf`.
 - **`totals`** — ordered week scores + season total; each `GameweekTotal` includes **`status`** so the UI can filter unfinished open shells for lowest-week.
@@ -508,7 +508,7 @@ App-only game (100M€ market, XI + unused squad, unpaired buys/sells, no captai
 ### Season labels (`seasons.py`) and pull summary (`pull_report.py`)
 
 - **`normalize_season_label` / `require_season`** — `YYYY/YY` (second year is start+1, years 2000–2100), `YY/YY` → `20YY/YY`, `YYYY` (MLS and Brasileirão stay calendar-year; they do not use the July split). Anything else is `SeasonLabelError`. `require_season(raw, source=)` is the only missing/unrecognised message. `split_season_for`: July–December is that year's split season, January–June is the previous year's. FPL and WSL use it.
-- **`isolate_league_pull` / `execute_pulls` / `format_pull_summary` / `pull_exit_code`** — one callable per league. `public_failure` reports `requests` / curl_cffi / urllib3 as class name plus HTTP status (no raw message). A backend `ValueError` that starts with `Backend rejected ingest with HTTP` keeps the JSON reason.
+- **`isolate_league_pull` / `execute_pulls` / `format_pull_summary` / `pull_exit_code`** — one callable per league. `public_failure` keeps `SeasonLabelError` text and a backend `ValueError` that starts with `Backend rejected ingest with HTTP`. Every other exception is class name plus HTTP status only. The league slug is on the summary line. The message is not printed.
 - **`pull.cmd`** — `.venv\Scripts\python.exe` if present, else `py -3.13`. Log `cache\pull-YYYY-MM-DD.log`. `LOG_RETENTION_DAYS` is 30.
 
 ---

@@ -69,7 +69,7 @@ public class CompetitionQueryService {
 	public List<CompetitionResponse> listCompetitions() {
 		List<Competition> competitions = competitionRepository.findAll();
 		Set<Long> currentIds = CurrentSeasons.currentIds(
-				competitions, CurrentSeasons.withScoredRound(gameweekRepository, teamScoreRepository));
+				competitions, CurrentSeasons.withScoredRound(teamScoreRepository));
 		return competitions.stream()
 				.map(competition -> toCompetitionResponse(competition, currentIds.contains(competition.getId())))
 				.toList();

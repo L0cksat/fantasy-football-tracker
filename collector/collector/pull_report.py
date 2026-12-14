@@ -1,22 +1,18 @@
 """Per-league isolation for ``python -m collector pull``.
 
-One competition's failure must not stop the others. Third-party HTTP errors are
-reported as exception class, status code, and league slug. The raw message is
-dropped because ``requests`` puts paths, user ids and query tokens in it.
-Our own ``ValueError`` text (season labels, backend 409/422 JSON ``message``) is kept.
+One competition's failure must not stop the others. Anything that is not our own
+season error or backend 409/422 is reported as exception class and HTTP status.
+The league slug is on the summary line. The exception message is not printed.
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-import requests
+from collector.seasons import SeasonLabelError
 
-_HTTP_URL = re.compile(r"https?://[^\s)>\"]+")
-_WITH_URL = re.compile(r"with url: \S+")
 _BACKEND_REJECTION = "Backend rejected ingest with HTTP "
 
 
@@ -61,23 +57,19 @@ def pull_exit_code(results: Sequence[LeaguePullResult]) -> int:
 
 
 def public_failure(exc: BaseException) -> str:
-    if isinstance(exc, ValueError) and str(exc).startswith(_BACKEND_REJECTION):
+    """Keep our season text and backend 409/422 reason. Every other exception is class and status only."""
+    if _is_our_error(exc):
         return str(exc).strip()
-    if _is_third_party_http(exc):
-        status = _http_status(exc)
-        if status is None:
-            return exc.__class__.__name__
-        return f"{exc.__class__.__name__} HTTP {status}"
-    text = str(exc).strip() or exc.__class__.__name__
-    text = _HTTP_URL.sub("[redacted-url]", text)
-    return _WITH_URL.sub("with url: [redacted-url]", text)
+    status = _http_status(exc)
+    if status is None:
+        return exc.__class__.__name__
+    return f"{exc.__class__.__name__} HTTP {status}"
 
 
-def _is_third_party_http(exc: BaseException) -> bool:
-    if isinstance(exc, requests.RequestException):
+def _is_our_error(exc: BaseException) -> bool:
+    if isinstance(exc, SeasonLabelError):
         return True
-    module = exc.__class__.__module__ or ""
-    return module.startswith("curl_cffi") or module.startswith("urllib3")
+    return isinstance(exc, ValueError) and str(exc).startswith(_BACKEND_REJECTION)
 
 
 def _http_status(exc: BaseException) -> int | None:

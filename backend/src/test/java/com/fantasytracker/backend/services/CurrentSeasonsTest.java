@@ -60,6 +60,16 @@ class CurrentSeasonsTest {
 	}
 
 	@Test
+	void allUnscoredSeasonsFallBackToTheNewest() {
+		Competition older = competition(1L, "sofascore", "17", "2026/27");
+		Competition newer = competition(4L, "sofascore", "17", "2027/28");
+
+		Set<Long> current = CurrentSeasons.currentIds(List.of(older, newer), Set.of());
+
+		assertEquals(Set.of(4L), current);
+	}
+
+	@Test
 	void singleUnscoredSeasonIsCurrent() {
 		Competition only = competition(3L, "sofascore", "8", "2026/27");
 

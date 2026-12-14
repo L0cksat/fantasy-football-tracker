@@ -14,6 +14,13 @@ public interface TeamGameweekScoreRepository extends JpaRepository<TeamGameweekS
 
 	List<TeamGameweekScore> findByFantasyTeam_IdOrderByGameweek_NumberAsc(Long fantasyTeamId);
 
-	@Query("select distinct s.fantasyTeam.competition.id from TeamGameweekScore s where s.points > 0")
-	List<Long> findCompetitionIdsWithPositivePoints();
+	/**
+	 * A scored round is {@code live} or {@code finished} and has points above zero.
+	 * An {@code upcoming} week does not count, even when it already has points.
+	 */
+	@Query("""
+			select distinct s.fantasyTeam.competition.id from TeamGameweekScore s
+			where s.points > 0 and lower(s.gameweek.status) in ('live', 'finished')
+			""")
+	List<Long> findCompetitionIdsWithScoredRound();
 }
