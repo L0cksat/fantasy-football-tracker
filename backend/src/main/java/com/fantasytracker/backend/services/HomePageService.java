@@ -62,7 +62,8 @@ public class HomePageService {
 		List<Competition> competitions = competitionRepository.findAll().stream()
 				.sorted(Comparator.comparing(Competition::getId))
 				.toList();
-		Set<Long> currentIds = CurrentSeasons.currentIds(competitions);
+		Set<Long> currentIds = CurrentSeasons.currentIds(
+				competitions, CurrentSeasons.withScoredRound(gameweekRepository, teamScoreRepository));
 		List<Competition> currentCompetitions = competitions.stream()
 				.filter(competition -> currentIds.contains(competition.getId()))
 				.toList();

@@ -30,9 +30,42 @@ class CurrentSeasonsTest {
 		Competition newer = competition(4L, "sofascore", "17", "2027/28");
 		Competition mls = competition(2L, "sofascore", "242", "2026");
 
-		Set<Long> current = CurrentSeasons.currentIds(List.of(older, mls, newer));
+		Set<Long> current = CurrentSeasons.currentIds(
+				List.of(older, mls, newer), Set.of(older.getId(), newer.getId(), mls.getId()));
 
 		assertEquals(Set.of(4L, 2L), current);
+	}
+
+	@Test
+	void unscoredNewSeasonLeavesThePreviousSeasonCurrent() {
+		Competition older = competition(1L, "sofascore", "17", "2026/27");
+		Competition newer = competition(4L, "sofascore", "17", "2027/28");
+
+		Set<Long> current = CurrentSeasons.currentIds(List.of(older, newer), Set.of(older.getId()));
+
+		assertEquals(Set.of(1L), current);
+	}
+
+	@Test
+	void scoredNewSeasonBecomesCurrent() {
+		Competition older = competition(1L, "sofascore", "17", "2026/27");
+		Competition newer = competition(4L, "sofascore", "17", "2027/28");
+
+		Set<Long> finished = CurrentSeasons.currentIds(
+				List.of(older, newer), Set.of(older.getId(), newer.getId()));
+		Set<Long> pointsOnly = CurrentSeasons.currentIds(List.of(older, newer), Set.of(newer.getId()));
+
+		assertEquals(Set.of(4L), finished);
+		assertEquals(Set.of(4L), pointsOnly);
+	}
+
+	@Test
+	void singleUnscoredSeasonIsCurrent() {
+		Competition only = competition(3L, "sofascore", "8", "2026/27");
+
+		Set<Long> current = CurrentSeasons.currentIds(List.of(only), Set.of());
+
+		assertEquals(Set.of(3L), current);
 	}
 
 	@Test
@@ -46,9 +79,10 @@ class CurrentSeasonsTest {
 		appender.start();
 		logger.addAppender(appender);
 		try {
-			Set<Long> current = CurrentSeasons.currentIds(List.of(split, calendar));
+			Set<Long> current = CurrentSeasons.currentIds(
+					List.of(split, calendar), Set.of(split.getId(), calendar.getId()));
 			assertEquals(Set.of(14L), current);
-			CurrentSeasons.currentIds(List.of(split, calendar));
+			CurrentSeasons.currentIds(List.of(split, calendar), Set.of(split.getId(), calendar.getId()));
 			long warnings = appender.list.stream()
 					.filter(event -> event.getLevel() == Level.WARN
 							&& event.getFormattedMessage().contains("2026")
@@ -72,7 +106,7 @@ class CurrentSeasonsTest {
 		try {
 			CurrentSeasons.currentIds(List.of(
 					competition(1L, "sofascore", "17", "2026/27"),
-					competition(2L, "sofascore", "8", "2026/27")));
+					competition(2L, "sofascore", "8", "2026/27")), Set.of(1L, 2L));
 			assertTrue(appender.list.isEmpty());
 		} finally {
 			logger.detachAppender(appender);

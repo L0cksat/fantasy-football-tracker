@@ -780,6 +780,58 @@ class ApiSliceTest {
 				.andExpect(status().isCreated());
 	}
 
+	@Test
+	void unscoredNewSeasonStaysOffHomeUntilItScores() throws Exception {
+		String created = mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"rollover", "2026/27", "rollover", 1,
+								"2026-08-14", "2026-08-17", "Rollover FC", "finished", "12")))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		long previousId = new ObjectMapper().readTree(created).get("competitionId").asLong();
+
+		String shell = mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"rollover", "2027/28", "rollover", 1,
+								"2027-08-14", "2027-08-17", "Rollover FC", "upcoming", "0")))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		long nextId = new ObjectMapper().readTree(shell).get("competitionId").asLong();
+
+		mockMvc.perform(get("/api/v1/competitions"))
+				.andExpect(jsonPath("$[?(@.id==" + previousId + ")].current")
+						.value(org.hamcrest.Matchers.hasItem(true)))
+				.andExpect(jsonPath("$[?(@.id==" + nextId + ")].current")
+						.value(org.hamcrest.Matchers.hasItem(false)));
+		mockMvc.perform(get("/api/v1/home"))
+				.andExpect(jsonPath("$.europeTotalStandings[?(@.competitionId==" + previousId + ")]").isNotEmpty())
+				.andExpect(jsonPath("$.europeTotalStandings[?(@.competitionId==" + nextId + ")]").isEmpty())
+				.andExpect(jsonPath("$.latestWeekStandings[?(@.competitionId==" + previousId + ")]").isNotEmpty())
+				.andExpect(jsonPath("$.latestWeekStandings[?(@.competitionId==" + nextId + ")]").isEmpty());
+
+		mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"rollover", "2027/28", "rollover", 1,
+								"2027-08-14", "2027-08-17", "Rollover FC", "live", "6")))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(get("/api/v1/competitions"))
+				.andExpect(jsonPath("$[?(@.id==" + nextId + ")].current")
+						.value(org.hamcrest.Matchers.hasItem(true)))
+				.andExpect(jsonPath("$[?(@.id==" + previousId + ")].current")
+						.value(org.hamcrest.Matchers.hasItem(false)));
+		mockMvc.perform(get("/api/v1/home"))
+				.andExpect(jsonPath("$.europeTotalStandings[?(@.competitionId==" + nextId + ")]").isNotEmpty())
+				.andExpect(jsonPath("$.europeTotalStandings[?(@.competitionId==" + previousId + ")]").isEmpty());
+	}
+
 	private static String datedSnapshot(
 			String externalId,
 			String season,
@@ -788,6 +840,19 @@ class ApiSliceTest {
 			String startsAt,
 			String endsAt,
 			String teamName) {
+		return datedSnapshot(externalId, season, slug, gameweek, startsAt, endsAt, teamName, "finished", "10");
+	}
+
+	private static String datedSnapshot(
+			String externalId,
+			String season,
+			String slug,
+			int gameweek,
+			String startsAt,
+			String endsAt,
+			String teamName,
+			String status,
+			String teamPoints) {
 		StringBuilder dates = new StringBuilder();
 		if (startsAt != null) {
 			dates.append(", \"startsAt\": \"").append(startsAt).append('"');
@@ -804,9 +869,9 @@ class ApiSliceTest {
 				    "season": "%s",
 				    "slug": "%s"
 				  },
-				  "gameweek": { "number": %d, "name": "GW%d", "status": "finished"%s },
+				  "gameweek": { "number": %d, "name": "GW%d", "status": "%s"%s },
 				  "team": { "name": "%s", "managerName": "Locksat" },
-				  "teamPoints": 10,
+				  "teamPoints": %s,
 				  "picks": [
 				    {
 				      "player": { "externalId": "span-player", "name": "Span Player", "position": "MID", "club": "Test" },
@@ -817,7 +882,7 @@ class ApiSliceTest {
 				    }
 				  ]
 				}
-				""".formatted(externalId, season, slug, gameweek, gameweek, dates, teamName);
+				""".formatted(externalId, season, slug, gameweek, gameweek, status, dates, teamName, teamPoints);
 	}
 
 	private int competitionCount() throws Exception {
