@@ -20,5 +20,5 @@ if ($LASTEXITCODE -ne 0) {
     throw "schtasks failed with exit code $LASTEXITCODE"
 }
 Write-Host "Registered weekly task '$TaskName' ($Day $Time)."
-Write-Host "Logs: $(Join-Path $PSScriptRoot 'cache\pull.log')"
+Write-Host "Logs: $(Join-Path $PSScriptRoot 'cache\pull-YYYY-MM-DD.log')"
 Write-Host "When SofaScore returns 401, refresh SOFASCORE_SESSION in .env."

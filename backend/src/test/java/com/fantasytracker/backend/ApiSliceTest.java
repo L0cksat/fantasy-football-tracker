@@ -1,5 +1,7 @@
 package com.fantasytracker.backend;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -16,6 +18,10 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -523,11 +529,265 @@ class ApiSliceTest {
 						.value("https://img.sofascore.com/api/v1/team/9002/image"));
 	}
 
+	@Test
+	void roundInsideSeasonSpanIsAccepted() throws Exception {
+		mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"span-split", "2026/27", "span-split", 1,
+								"2026-08-14", "2026-08-17", "Split Span FC")))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"span-calendar", "2026", "span-calendar", 1,
+								"2026-04-06", "2026-12-20", "Calendar Span FC")))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"span-calendar", "2026", "span-calendar", 2,
+								"2027-01-15", "2027-01-31", "Calendar Span FC")))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"span-null-dates", "2026/27", "span-null-dates", 1,
+								null, null, "No Dates FC")))
+				.andExpect(status().isCreated());
+	}
+
+	@Test
+	void roundOutsideSeasonSpanIsConflict() throws Exception {
+		mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"span-stale", "2026/27", "span-stale", 1,
+								"2026-08-10", "2026-08-12", "Stale Label FC")))
+				.andExpect(status().isCreated());
+
+		MvcResult rejected = mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"span-stale", "2026/27", "span-stale", 2,
+								"2027-08-14", "2027-08-17", "Stale Label FC")))
+				.andExpect(status().isConflict())
+				.andReturn();
+		String body = rejected.getResponse().getContentAsString();
+		assertTrue(body.contains("fall outside season 2026/27"));
+		assertTrue(body.contains("2026-07-01..2027-07-31"));
+		assertTrue(body.contains("Season label may be stale."));
+
+		JsonNode rows = new ObjectMapper().readTree(mockMvc.perform(get("/api/v1/competitions"))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString());
+		boolean found = false;
+		for (JsonNode row : rows) {
+			if ("span-stale".equals(row.path("externalId").asText())) {
+				found = true;
+				assertEquals(1, row.path("gameweeks").size());
+			}
+		}
+		assertTrue(found);
+	}
+
+	@Test
+	void unparseableSeasonLabelIsUnprocessable() throws Exception {
+		int before = competitionCount();
+		MvcResult rejected = mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"bad-label", "2026-27", "bad-label", 1,
+								"2026-08-14", "2026-08-17", "Bad Label FC")))
+				.andExpect(status().isUnprocessableEntity())
+				.andReturn();
+		assertTrue(rejected.getResponse().getContentAsString().contains("Unrecognised season label '2026-27'"));
+		assertEquals(before, competitionCount());
+		mockMvc.perform(get("/api/v1/competitions"))
+				.andExpect(jsonPath("$[?(@.externalId=='bad-label')]").isEmpty());
+	}
+
+	@Test
+	void transfersWithoutCompetitionRowAreConflict() throws Exception {
+		int before = competitionCount();
+		String transfers = """
+				{
+				  "competition": {
+				    "source": "sofascore",
+				    "externalId": "ghost-season",
+				    "name": "Ghost",
+				    "season": "2027/28",
+				    "slug": "ghost-season"
+				  },
+				  "team": { "name": "Ghost FC", "managerName": "Locksat" },
+				  "rounds": [
+				    {
+				      "number": 1,
+				      "name": "GW1",
+				      "transfers": [
+				        {
+				          "playerIn": { "externalId": "1", "name": "New Player", "position": "MID", "club": "Test" }
+				        }
+				      ]
+				    }
+				  ]
+				}
+				""";
+		MvcResult rejected = mockMvc.perform(post("/api/v1/ingest/transfers")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(transfers))
+				.andExpect(status().isConflict())
+				.andReturn();
+		assertTrue(rejected.getResponse().getContentAsString().contains("Ingest the squad snapshot first"));
+		assertEquals(before, competitionCount());
+		mockMvc.perform(get("/api/v1/competitions"))
+				.andExpect(jsonPath("$[?(@.externalId=='ghost-season')]").isEmpty());
+	}
+
+	@Test
+	void rejectedSnapshotRollsBackExistingRows() throws Exception {
+		String teamBefore = mockMvc.perform(get("/api/v1/competitions/1/team").param("gameweek", "1"))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String totalsBefore = mockMvc.perform(get("/api/v1/competitions/1/totals"))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		int countBefore = competitionCount();
+
+		mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"17", "2026/27", "premier-league", 1,
+								"2027-08-14", "2027-08-17", "Should Not Stick")))
+				.andExpect(status().isConflict());
+
+		String teamAfter = mockMvc.perform(get("/api/v1/competitions/1/team").param("gameweek", "1"))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String totalsAfter = mockMvc.perform(get("/api/v1/competitions/1/totals"))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		assertEquals(teamBefore, teamAfter);
+		assertEquals(totalsBefore, totalsAfter);
+		assertEquals(countBefore, competitionCount());
+	}
+
+	@Test
+	void currentSeasonFlagDrivesHomeListsAndDefault() throws Exception {
+		long previousId = competitionId("sofascore", "17", "2026/27");
+		String created = mockMvc.perform(post("/api/v1/ingest/snapshots")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(datedSnapshot(
+								"17", "2027/28", "premier-league", 1,
+								"2027-08-14", "2027-08-17", "Next Season FC")))
+				.andExpect(status().isCreated())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		long currentId = new ObjectMapper().readTree(created).get("competitionId").asLong();
+
+		mockMvc.perform(get("/api/v1/competitions"))
+				.andExpect(jsonPath("$[?(@.id==" + previousId + ")].current")
+						.value(org.hamcrest.Matchers.hasItem(false)))
+				.andExpect(jsonPath("$[?(@.id==" + currentId + ")].current")
+						.value(org.hamcrest.Matchers.hasItem(true)))
+				.andExpect(jsonPath("$[?(@.id==" + previousId + ")]").isNotEmpty());
+
+		mockMvc.perform(get("/api/v1/home"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.defaultCompetitionId").value(currentId))
+				.andExpect(jsonPath("$.defaultCompetitionSlug").value("premier-league"))
+				.andExpect(jsonPath("$.latestWeekStandings[?(@.competitionId==" + currentId + ")]").isNotEmpty())
+				.andExpect(jsonPath("$.latestWeekStandings[?(@.competitionId==" + previousId + ")]").isEmpty())
+				.andExpect(jsonPath("$.playersOfTheWeek[?(@.competitionId==" + previousId + ")]").isEmpty())
+				.andExpect(jsonPath("$.allTimeHighestScorers[?(@.competitionId==" + previousId + ")]").isEmpty())
+				.andExpect(jsonPath("$.europeTotalStandings[?(@.competitionId==" + previousId + ")]").isEmpty())
+				.andExpect(jsonPath("$.europeTotalStandings[?(@.competitionId==" + currentId + ")]").isNotEmpty());
+	}
+
 	private void ingest(String classpath) throws Exception {
 		String body = new String(new ClassPathResource(classpath).getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 		mockMvc.perform(post("/api/v1/ingest/snapshots")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(body))
 				.andExpect(status().isCreated());
+	}
+
+	private static String datedSnapshot(
+			String externalId,
+			String season,
+			String slug,
+			int gameweek,
+			String startsAt,
+			String endsAt,
+			String teamName) {
+		StringBuilder dates = new StringBuilder();
+		if (startsAt != null) {
+			dates.append(", \"startsAt\": \"").append(startsAt).append('"');
+		}
+		if (endsAt != null) {
+			dates.append(", \"endsAt\": \"").append(endsAt).append('"');
+		}
+		return """
+				{
+				  "competition": {
+				    "source": "sofascore",
+				    "externalId": "%s",
+				    "name": "Season Guard",
+				    "season": "%s",
+				    "slug": "%s"
+				  },
+				  "gameweek": { "number": %d, "name": "GW%d", "status": "finished"%s },
+				  "team": { "name": "%s", "managerName": "Locksat" },
+				  "teamPoints": 10,
+				  "picks": [
+				    {
+				      "player": { "externalId": "span-player", "name": "Span Player", "position": "MID", "club": "Test" },
+				      "role": "starter",
+				      "captain": false,
+				      "viceCaptain": false,
+				      "points": 10
+				    }
+				  ]
+				}
+				""".formatted(externalId, season, slug, gameweek, gameweek, dates, teamName);
+	}
+
+	private int competitionCount() throws Exception {
+		String body = mockMvc.perform(get("/api/v1/competitions"))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return new ObjectMapper().readTree(body).size();
+	}
+
+	private long competitionId(String source, String externalId, String season) throws Exception {
+		String body = mockMvc.perform(get("/api/v1/competitions"))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		for (JsonNode row : new ObjectMapper().readTree(body)) {
+			if (source.equals(row.path("source").asText())
+					&& externalId.equals(row.path("externalId").asText())
+					&& season.equals(row.path("season").asText())) {
+				return row.path("id").asLong();
+			}
+		}
+		throw new AssertionError("No competition " + source + "/" + externalId + " " + season);
 	}
 }

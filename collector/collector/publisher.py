@@ -15,27 +15,40 @@ class BackendPublisher:
         self.timeout = timeout
 
     def publish(self, snapshot: Snapshot) -> dict[str, Any]:
-        headers = {"Content-Type": "application/json"}
-        if self.token:
-            headers["X-Ingest-Token"] = self.token
-        response = requests.post(
-            f"{self.base_url}/api/v1/ingest/snapshots",
-            json=snapshot.to_dict(),
-            headers=headers,
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
-        return response.json()
+        return self._post("/api/v1/ingest/snapshots", snapshot.to_dict())
 
     def publish_transfers(self, batch: TransfersBatch) -> dict[str, Any]:
+        return self._post("/api/v1/ingest/transfers", batch.to_dict())
+
+    def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         headers = {"Content-Type": "application/json"}
         if self.token:
             headers["X-Ingest-Token"] = self.token
         response = requests.post(
-            f"{self.base_url}/api/v1/ingest/transfers",
-            json=batch.to_dict(),
+            f"{self.base_url}{path}",
+            json=body,
             headers=headers,
             timeout=self.timeout,
         )
-        response.raise_for_status()
+        if not response.ok:
+            raise ValueError(
+                f"Backend rejected ingest with HTTP {response.status_code}: {_response_detail(response)}"
+            )
         return response.json()
+
+
+def _response_detail(response: requests.Response) -> str:
+    """Backend reason without the request URL (URLs can contain user ids)."""
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict):
+        for key in ("message", "detail", "error"):
+            value = body.get(key)
+            if value:
+                return str(value)
+    text = (response.text or "").strip()
+    if text:
+        return text[:500]
+    return response.reason or "no details"

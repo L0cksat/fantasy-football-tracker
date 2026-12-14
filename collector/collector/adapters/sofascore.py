@@ -20,6 +20,7 @@ from collector.models import (
     TransferRound,
     TransfersBatch,
 )
+from collector.seasons import SeasonLabelError, normalize_season_label
 
 CLUB_BY_ID = {
     # Premier League
@@ -321,6 +322,11 @@ def transfers_from_payload(payload: dict[str, Any], meta: dict[str, Any] | None 
     fantasy_comp = user_comp.get("fantasyCompetition") or {}
     unique = fantasy_comp.get("uniqueTournament") or {}
     season_src = fantasy_comp.get("season") or {}
+    league = unique.get("slug") or fantasy_comp.get("slug") or "premier-league"
+    season = _normalize_season(
+        season_src.get("year") if isinstance(season_src, dict) else season_src,
+        league=league,
+    )
     rounds: list[TransferRound] = []
     for item in merged.get("transfers") or []:
         pairs = []
@@ -356,8 +362,8 @@ def transfers_from_payload(payload: dict[str, Any], meta: dict[str, Any] | None 
             "source": "sofascore",
             "externalId": str(unique.get("id") or fantasy_comp.get("id") or "17"),
             "name": unique.get("name") or fantasy_comp.get("name") or "Premier League",
-            "season": _normalize_season(season_src.get("year") if isinstance(season_src, dict) else season_src),
-            "slug": unique.get("slug") or fantasy_comp.get("slug") or "premier-league",
+            "season": season,
+            "slug": league,
         },
         team={
             "name": user_comp.get("name") or "My SofaScore team",
@@ -415,6 +421,11 @@ def _from_sofascore_squad(payload: dict[str, Any]) -> Snapshot:
     fantasy_comp = user_comp.get("fantasyCompetition") or {}
     unique = fantasy_comp.get("uniqueTournament") or _first_unique_tournament(squad)
     season_src = fantasy_comp.get("season") or {}
+    league = unique.get("slug") or fantasy_comp.get("slug") or "premier-league"
+    season = _normalize_season(
+        season_src.get("year") if isinstance(season_src, dict) else season_src,
+        league=league,
+    )
 
     number = int(fantasy_round.get("sequence") or 1)
     finalized = bool(fantasy_round.get("isFinalized"))
@@ -470,8 +481,8 @@ def _from_sofascore_squad(payload: dict[str, Any]) -> Snapshot:
             "source": "sofascore",
             "externalId": str(unique.get("id") or fantasy_comp.get("id") or "17"),
             "name": unique.get("name") or fantasy_comp.get("name") or "Premier League",
-            "season": _normalize_season(season_src.get("year") if isinstance(season_src, dict) else season_src),
-            "slug": unique.get("slug") or fantasy_comp.get("slug") or "premier-league",
+            "season": season,
+            "slug": league,
         },
         gameweek={
             "number": number,
@@ -509,14 +520,21 @@ def _first_unique_tournament(squad: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
-def _normalize_season(year: Any) -> str:
-    if not year:
-        return "2026/27"
-    text = str(year)
-    parts = text.split("/")
-    if len(parts) == 2 and len(parts[0]) == 2 and parts[0].isdigit():
-        return f"20{parts[0]}/{parts[1]}"
-    return text
+def _normalize_season(year: Any, *, league: str) -> str:
+    """Normalise a SofaScore season. Missing or unreadable values fail the league."""
+    if year is None or (isinstance(year, str) and not year.strip()):
+        shown = "missing" if year is None else repr(year)
+        raise ValueError(
+            f"SofaScore {league}: season missing or unreadable in fantasyCompetition.season ({shown}). "
+            "Refusing to guess the season; check the competition JSON."
+        )
+    try:
+        return normalize_season_label(year)
+    except SeasonLabelError:
+        shown = str(year).strip()
+        raise ValueError(
+            f"Unrecognised season label '{shown}' from SofaScore {league}; expected YYYY/YY or YYYY."
+        ) from None
 
 
 def _date_from_timestamp(value: Any) -> str | None:
@@ -527,12 +545,15 @@ def _date_from_timestamp(value: Any) -> str | None:
 
 def _from_sofascore_like(payload: dict[str, Any]) -> Snapshot:
     competition_src = payload.get("competition") or payload.get("uniqueTournament") or {}
-    season = payload.get("season") or competition_src.get("season") or "2026/27"
+    season = payload.get("season")
+    if season is None:
+        season = competition_src.get("season")
     if isinstance(season, dict):
-        season = season.get("year") or season.get("name") or "2026/27"
+        season = season.get("year") or season.get("name")
     name = competition_src.get("name") or "Premier League"
     external_id = str(competition_src.get("id") or competition_src.get("externalId") or "17")
     slug = competition_src.get("slug") or name.lower().replace(" ", "-")
+    season = _normalize_season(season, league=slug)
 
     round_src = payload.get("round") or payload.get("gameweek") or {}
     number = int(round_src.get("week") or round_src.get("number") or payload.get("gameweekNumber") or 1)

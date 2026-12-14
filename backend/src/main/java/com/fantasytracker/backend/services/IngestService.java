@@ -1,12 +1,15 @@
 package com.fantasytracker.backend.services;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.fantasytracker.backend.dto.SnapshotRequest;
 import com.fantasytracker.backend.dto.SnapshotRequest.CompetitionPayload;
@@ -69,9 +72,14 @@ public class IngestService {
 		this.objectMapper = objectMapper;
 	}
 
+	/**
+	 * Transactional so a 409/422 from the season-span guard rolls back the competition
+	 * upsert as well as any later writes. A rejected snapshot leaves existing rows unchanged.
+	 */
 	@Transactional
 	public Long upsertSnapshot(SnapshotRequest request) {
 		Competition competition = upsertCompetition(request);
+		assertRoundInsideSeason(competition, request.gameweek());
 		Gameweek gameweek = upsertGameweek(competition, request);
 		FantasyTeam team = upsertTeam(competition, request);
 		BigDecimal starterPoints = BigDecimal.ZERO;
@@ -96,7 +104,7 @@ public class IngestService {
 
 	@Transactional
 	public Long upsertTransfers(TransfersRequest request) {
-		Competition competition = upsertCompetition(request.competition());
+		Competition competition = requireExistingCompetition(request.competition());
 		FantasyTeam team = upsertTeam(competition, request.team());
 		for (RoundTransfers round : request.rounds()) {
 			Gameweek gameweek = upsertGameweekForTransfers(competition, round);
@@ -147,6 +155,70 @@ public class IngestService {
 						.ifPresent(playerScoreRepository::delete);
 			}
 		}
+	}
+
+	/**
+	 * Reject round dates that sit outside the stored season span. Rounds with no dates skip
+	 * the check (official LaLiga has none; FPL and WSL often have no {@code endsAt}).
+	 * A stale split label is caught from 1 August, because July overlaps the next split season.
+	 */
+	private void assertRoundInsideSeason(Competition competition, SnapshotRequest.GameweekPayload gameweek) {
+		SeasonRules.Span span;
+		try {
+			span = SeasonRules.spanOf(competition.getSeason());
+		} catch (SeasonLabelException ex) {
+			throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+		}
+		LocalDate startsAt = gameweek.startsAt();
+		LocalDate endsAt = gameweek.endsAt();
+		if (startsAt == null && endsAt == null) {
+			return;
+		}
+		boolean startsInside = startsAt == null || span.contains(startsAt);
+		boolean endsInside = endsAt == null || span.contains(endsAt);
+		if (startsInside && endsInside) {
+			return;
+		}
+		throw new ResponseStatusException(
+				HttpStatus.CONFLICT,
+				outsideSeasonMessage(competition, gameweek, span));
+	}
+
+	private static String outsideSeasonMessage(
+			Competition competition,
+			SnapshotRequest.GameweekPayload gameweek,
+			SeasonRules.Span span) {
+		return "Round " + gameweek.number()
+				+ " dates " + formatDates(gameweek.startsAt(), gameweek.endsAt())
+				+ " fall outside season " + competition.getSeason()
+				+ " (" + span.startInclusive() + ".." + span.endInclusive() + ") for "
+				+ competition.getSource() + "/" + competition.getExternalId()
+				+ " " + competition.getSlug()
+				+ ". Season label may be stale.";
+	}
+
+	private static String formatDates(LocalDate startsAt, LocalDate endsAt) {
+		if (startsAt != null && endsAt != null) {
+			return startsAt + ".." + endsAt;
+		}
+		if (startsAt != null) {
+			return startsAt.toString();
+		}
+		return String.valueOf(endsAt);
+	}
+
+	/**
+	 * Transfers carry no dates, so they cannot use the span guard. They must not create a
+	 * season row either: a stale label would otherwise insert a ghost competition.
+	 */
+	private Competition requireExistingCompetition(CompetitionPayload payload) {
+		return competitionRepository
+				.findBySourceAndExternalIdAndSeason(payload.source(), payload.externalId(), payload.season())
+				.orElseThrow(() -> new ResponseStatusException(
+						HttpStatus.CONFLICT,
+						"No competition row for " + payload.source() + "/" + payload.externalId()
+								+ " season " + payload.season()
+								+ ". Ingest the squad snapshot first."));
 	}
 
 	private Competition upsertCompetition(SnapshotRequest request) {

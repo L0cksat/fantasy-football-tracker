@@ -480,6 +480,12 @@ def test_run_pull_publishes_snapshot_and_transfers(_annotate):
     )
     adapter.fetch_transfers = Mock(
         return_value={
+            "userCompetition": {
+                "fantasyCompetition": {
+                    "uniqueTournament": {"id": 17, "slug": "premier-league"},
+                    "season": {"year": "2026/27"},
+                }
+            },
             "transfers": [
                 {
                     "roundSequence": 2,
@@ -498,7 +504,7 @@ def test_run_pull_publishes_snapshot_and_transfers(_annotate):
                         }
                     ],
                 }
-            ]
+            ],
         }
     )
     publisher = Mock()

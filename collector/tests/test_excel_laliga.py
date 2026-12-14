@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from openpyxl import Workbook
 
 from collector.adapters.excel_laliga import (
@@ -173,3 +174,56 @@ def test_injured_column_maps_on_picks(tmp_path: Path):
     assert by_name["Andrés Martín"] is True
     assert by_name["Iago Aspas"] is True
     assert by_name["Pedri"] is False
+
+
+def _one_squad_row(book: Workbook) -> None:
+    squads = book.create_sheet("Squads")
+    squads.append(list(_SQUADS_HEADERS))
+    squads.append([1, "GW1", "finished", 10, "Pedri", "MID", "Barcelona", "squad", 4, None, 12, "", ""])
+
+
+def test_blank_season_cell_raises(tmp_path: Path):
+    path = tmp_path / "blank-season.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Competition"
+    sheet["A2"] = "teamName"
+    sheet["B2"] = "Los Oficiales"
+    _one_squad_row(book)
+    book.save(path)
+    with pytest.raises(ValueError, match="season' is required"):
+        load_workbook_payloads(path)
+
+
+def test_short_and_numeric_seasons_are_normalised(tmp_path: Path):
+    path = tmp_path / "short-season.xlsx"
+    book = Workbook()
+    book.active.title = "Read me"
+    _competition(book)
+    book["Competition"]["B4"] = "26/27"
+    _one_squad_row(book)
+    book.save(path)
+    snapshots, _batch = load_workbook_payloads(path)
+    assert snapshots[0].competition["season"] == "2026/27"
+
+    path = tmp_path / "numeric-season.xlsx"
+    book = Workbook()
+    book.active.title = "Read me"
+    _competition(book)
+    book["Competition"]["B4"] = 2026
+    _one_squad_row(book)
+    book.save(path)
+    snapshots, _batch = load_workbook_payloads(path)
+    assert snapshots[0].competition["season"] == "2026"
+
+
+def test_unrecognised_excel_season_raises(tmp_path: Path):
+    path = tmp_path / "bad-season.xlsx"
+    book = Workbook()
+    book.active.title = "Read me"
+    _competition(book)
+    book["Competition"]["B4"] = "2026-27"
+    _one_squad_row(book)
+    book.save(path)
+    with pytest.raises(ValueError, match="Unrecognised season label '2026-27' from laliga-fantasy"):
+        load_workbook_payloads(path)

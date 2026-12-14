@@ -67,8 +67,10 @@ public class CompetitionQueryService {
 	}
 
 	public List<CompetitionResponse> listCompetitions() {
-		return competitionRepository.findAll().stream()
-				.map(this::toCompetitionResponse)
+		List<Competition> competitions = competitionRepository.findAll();
+		Set<Long> currentIds = CurrentSeasons.currentIds(competitions);
+		return competitions.stream()
+				.map(competition -> toCompetitionResponse(competition, currentIds.contains(competition.getId())))
 				.toList();
 	}
 
@@ -170,7 +172,7 @@ public class CompetitionQueryService {
 		return new TotalsResponse(competitionId, team.getName(), total, weeks);
 	}
 
-	private CompetitionResponse toCompetitionResponse(Competition competition) {
+	private CompetitionResponse toCompetitionResponse(Competition competition, boolean current) {
 		FantasyTeam team = fantasyTeamRepository.findByCompetition_Id(competition.getId()).orElse(null);
 		List<Integer> numbers = gameweekRepository.findByCompetition_IdOrderByNumberAsc(competition.getId()).stream()
 				.map(Gameweek::getNumber)
@@ -189,7 +191,8 @@ public class CompetitionQueryService {
 				CompetitionBranding.flagUrl(competition.getSource(), competition.getExternalId()),
 				CompetitionBranding.countryName(competition.getSource(), competition.getExternalId()),
 				CompetitionBranding.primaryColor(competition.getSource(), competition.getExternalId()),
-				CompetitionBranding.secondaryColor(competition.getSource(), competition.getExternalId()));
+				CompetitionBranding.secondaryColor(competition.getSource(), competition.getExternalId()),
+				current);
 	}
 
 	private TeamViewResponse buildTeamView(Competition competition, FantasyTeam team, Gameweek gameweek) {

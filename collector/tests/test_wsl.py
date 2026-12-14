@@ -180,6 +180,17 @@ def test_get_json_rejected_token_403_raises_before_missing_ok():
             _get_json("https://example.test/my-team", token="bad-token", missing_ok=True)
 
 
+def test_wsl_season_comes_from_the_deadline():
+    assert competition_payload("gameplay-1", _catalog()["tour"])["season"] == "2026/27"
+
+
+def test_wsl_missing_deadline_does_not_guess_a_season():
+    with pytest.raises(ValueError, match=r"tour.deadlineDate \(missing\)"):
+        competition_payload("gameplay-1", {})
+    with pytest.raises(ValueError, match="tour.deadlineDate \\(soon\\)"):
+        competition_payload("gameplay-1", {"deadlineDate": "soon"})
+
+
 def test_get_json_missing_ok_404_returns_none():
     response = MagicMock()
     response.status_code = 404
