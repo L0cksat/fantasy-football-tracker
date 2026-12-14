@@ -1,6 +1,8 @@
 import pytest
 
-from collector.adapters.sofascore import snapshot_from_payload, transfers_from_payload
+from datetime import date, datetime, timezone
+
+from collector.adapters.sofascore import snapshot_from_payload, sofascore_round_status, transfers_from_payload
 
 
 def test_canonical_snapshot_round_trip():
@@ -303,6 +305,32 @@ def _tiny_squad(year):
             }
         },
     }
+
+
+def test_sofascore_round_status_future_start_is_upcoming_and_past_start_is_live():
+    today = date(2026, 12, 14)
+    future = date(2027, 8, 14)
+    past = date(2026, 8, 10)
+    assert sofascore_round_status(finalized=False, starts_at=future, now=today) == "upcoming"
+    assert sofascore_round_status(finalized=False, starts_at=past, now=today) == "live"
+    assert sofascore_round_status(finalized=True, starts_at=future, now=today) == "finished"
+
+
+def test_squad_mapper_uses_the_round_clock():
+    start = datetime(2027, 8, 14, 15, 0, tzinfo=timezone.utc)
+    payload = _tiny_squad("2026/27")
+    payload["userRound"]["fantasyRound"]["isFinalized"] = False
+    payload["userRound"]["fantasyRound"]["startTimestamp"] = int(start.timestamp())
+
+    upcoming = snapshot_from_payload(payload, now=date(2026, 12, 14))
+    live = snapshot_from_payload(payload, now=date(2027, 8, 20))
+    payload["userRound"]["fantasyRound"]["isFinalized"] = True
+    finished = snapshot_from_payload(payload, now=date(2026, 12, 14))
+
+    assert upcoming.gameweek["status"] == "upcoming"
+    assert upcoming.gameweek["startsAt"] == "2027-08-14"
+    assert live.gameweek["status"] == "live"
+    assert finished.gameweek["status"] == "finished"
 
 
 def test_sofascore_missing_season_raises_and_names_the_league():

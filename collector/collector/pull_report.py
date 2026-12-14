@@ -1,19 +1,23 @@
 """Per-league isolation for ``python -m collector pull``.
 
-One competition's failure must not stop the others. Anything that is not our own
-season error or backend 409/422 is reported as exception class and HTTP status.
-The league slug is on the summary line. The exception message is not printed.
+One competition's failure must not stop the others. ``CollectorError`` text
+(season hints, session-cookie hints, backend 409/422) is kept after URLs and
+tokens are stripped. Every other exception is the class name and HTTP status.
+The league slug is on the summary line.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from collector.seasons import SeasonLabelError
+from collector.errors import CollectorError
 
-_BACKEND_REJECTION = "Backend rejected ingest with HTTP "
+_HTTP_URL = re.compile(r"https?://[^\s)>\"]+")
+_WITH_URL = re.compile(r"with url:\s*\S+", re.IGNORECASE)
+_TOKEN = re.compile(r"(?i)(token=)[^\s&#]+")
 
 
 @dataclass(frozen=True)
@@ -57,19 +61,19 @@ def pull_exit_code(results: Sequence[LeaguePullResult]) -> int:
 
 
 def public_failure(exc: BaseException) -> str:
-    """Keep our season text and backend 409/422 reason. Every other exception is class and status only."""
-    if _is_our_error(exc):
-        return str(exc).strip()
+    """Keep collector error text with URLs and tokens removed. Third-party errors are class and status only."""
+    if isinstance(exc, CollectorError):
+        return _redact(str(exc).strip())
     status = _http_status(exc)
     if status is None:
         return exc.__class__.__name__
     return f"{exc.__class__.__name__} HTTP {status}"
 
 
-def _is_our_error(exc: BaseException) -> bool:
-    if isinstance(exc, SeasonLabelError):
-        return True
-    return isinstance(exc, ValueError) and str(exc).startswith(_BACKEND_REJECTION)
+def _redact(text: str) -> str:
+    text = _HTTP_URL.sub("[redacted-url]", text)
+    text = _WITH_URL.sub("with url: [redacted-url]", text)
+    return _TOKEN.sub(r"\1[redacted]", text)
 
 
 def _http_status(exc: BaseException) -> int | None:

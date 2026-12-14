@@ -1,6 +1,8 @@
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import HTTPError
 
+from collector.adapters.sofascore import SofaScoreSessionError
+from collector.errors import BackendIngestError
 from collector.pull_report import execute_pulls, format_pull_summary, isolate_league_pull, pull_exit_code
 from collector.seasons import SeasonLabelError
 
@@ -102,6 +104,37 @@ def test_requests_http_error_reports_status_only():
     assert "laliga" in format_pull_summary([result])
 
 
+def test_season_error_keeps_hint_and_strips_url_and_token():
+    secret = "abc-secret-token"
+
+    def boom():
+        raise SeasonLabelError(
+            "SofaScore premier-league: season missing or unreadable (missing). "
+            f"See https://example.test/user/12345678?token={secret}"
+        )
+
+    result = isolate_league_pull("premier-league", boom)
+    summary = format_pull_summary([result])
+    assert "season missing or unreadable" in (result.error or "")
+    assert "SofaScore premier-league" in (result.error or "")
+    assert secret not in (result.error or "")
+    assert "https://" not in (result.error or "")
+    assert "[redacted-url]" in (result.error or "")
+    assert "premier-league: failed" in summary
+    assert secret not in summary
+
+
+def test_sofascore_session_error_keeps_refresh_hint():
+    def boom():
+        raise SofaScoreSessionError(401)
+
+    result = isolate_league_pull("laliga", boom)
+    summary = format_pull_summary([result])
+    assert "SOFASCORE_SESSION" in (result.error or "")
+    assert "HTTP 401" in (result.error or "")
+    assert "laliga: failed" in summary
+
+
 def test_generic_exception_drops_token_and_url():
     secret = "abc-secret-token"
 
@@ -122,13 +155,16 @@ def test_generic_exception_drops_token_and_url():
 
 def test_backend_rejection_message_is_kept():
     def boom():
-        raise ValueError(
-            "Backend rejected ingest with HTTP 409: Round 1 dates fall outside season 2026/27"
+        raise BackendIngestError(
+            "Backend rejected ingest with HTTP 409: Round 1 dates fall outside season 2026/27. "
+            "See https://example.test/ingest?token=abc-secret-token"
         )
 
     result = isolate_league_pull("wsl-fantasy", boom)
     assert "fall outside season 2026/27" in (result.error or "")
     assert "409" in (result.error or "")
+    assert "abc-secret-token" not in (result.error or "")
+    assert "https://" not in (result.error or "")
 
 
 def test_isolate_league_pull_does_not_swallow_success_payload():

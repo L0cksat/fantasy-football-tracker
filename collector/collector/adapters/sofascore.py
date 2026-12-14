@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -20,6 +20,7 @@ from collector.models import (
     TransferRound,
     TransfersBatch,
 )
+from collector.errors import CollectorError
 from collector.seasons import require_season
 
 CLUB_BY_ID = {
@@ -277,7 +278,12 @@ def resolve_club_name(
     return code or None
 
 
-def snapshot_from_payload(payload: dict[str, Any], meta: dict[str, Any] | None = None) -> Snapshot:
+def snapshot_from_payload(
+    payload: dict[str, Any],
+    meta: dict[str, Any] | None = None,
+    *,
+    now: date | None = None,
+) -> Snapshot:
     """Accept our snapshot DTO or a SofaScore Fantasy Network export."""
     merged = dict(payload)
     if meta:
@@ -288,7 +294,7 @@ def snapshot_from_payload(payload: dict[str, Any], meta: dict[str, Any] | None =
     if "picks" in merged and "competition" in merged:
         return _from_canonical(merged)
     if isinstance(merged.get("squad"), dict) and merged["squad"].get("players"):
-        return _from_sofascore_squad(merged)
+        return _from_sofascore_squad(merged, now=now)
     if "lineup" in merged or "userTeam" in merged:
         return _from_sofascore_like(merged)
     if is_transfers_export(merged):
@@ -412,7 +418,7 @@ def _from_canonical(payload: dict[str, Any]) -> Snapshot:
     )
 
 
-def _from_sofascore_squad(payload: dict[str, Any]) -> Snapshot:
+def _from_sofascore_squad(payload: dict[str, Any], *, now: date | None = None) -> Snapshot:
     """Map SofaScore Fantasy Network squad + userRound JSON."""
     squad = payload["squad"]
     user_round = payload.get("userRound") or {}
@@ -429,7 +435,8 @@ def _from_sofascore_squad(payload: dict[str, Any]) -> Snapshot:
 
     number = int(fantasy_round.get("sequence") or 1)
     finalized = bool(fantasy_round.get("isFinalized"))
-    status = "finished" if finalized else "live"
+    starts_at = _date_from_timestamp(fantasy_round.get("startTimestamp"))
+    status = sofascore_round_status(finalized=finalized, starts_at=starts_at, now=now)
 
     picks: list[PickPayload] = []
     for item in squad.get("players") or []:
@@ -488,7 +495,7 @@ def _from_sofascore_squad(payload: dict[str, Any]) -> Snapshot:
             "number": number,
             "name": fantasy_round.get("name") or f"GW{number}",
             "status": status,
-            "startsAt": _date_from_timestamp(fantasy_round.get("startTimestamp")),
+            "startsAt": starts_at,
             "endsAt": _date_from_timestamp(fantasy_round.get("endTimestamp")),
         },
         team={
@@ -629,7 +636,42 @@ def _optional_int(value: Any) -> int | None:
         return None
 
 
-class SofaScoreSessionError(RuntimeError):
+def sofascore_round_status(
+    *,
+    finalized: bool,
+    starts_at: date | str | None,
+    now: date | None = None,
+) -> str:
+    """SofaScore leaves rounds that have not started as ``live``.
+
+    A round whose start date is still in the future, and which is not finalized,
+    is ``upcoming``. Finalized rounds stay ``finished``. A start date of today
+    or earlier that is not finalized stays ``live``.
+    """
+    if finalized:
+        return "finished"
+    start = _as_date(starts_at)
+    today = now if now is not None else datetime.now(timezone.utc).date()
+    if start is not None and start > today:
+        return "upcoming"
+    return "live"
+
+
+def _as_date(value: date | str | None) -> date | None:
+    if value is None or isinstance(value, datetime):
+        return value.date() if isinstance(value, datetime) else None
+    if isinstance(value, date):
+        return value
+    text = str(value).strip()
+    if len(text) < 10:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+
+
+class SofaScoreSessionError(CollectorError):
     """Cookie missing, expired, or rejected. Refresh SOFASCORE_SESSION from the browser."""
 
     def __init__(self, status: int) -> None:

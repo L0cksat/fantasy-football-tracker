@@ -15,6 +15,8 @@ import re
 from datetime import date, datetime
 from typing import Any
 
+from collector.errors import CollectorError
+
 # SofaScore sends "26/27". Store it as "2026/27".
 CENTURY_PREFIX = "20"
 MIN_SEASON_YEAR = 2000
@@ -27,7 +29,7 @@ SHORT_SPLIT_SEASON = re.compile(r"^(\d{2})/(\d{2})$")
 CALENDAR_SEASON = re.compile(r"^(\d{4})$")
 
 
-class SeasonLabelError(ValueError):
+class SeasonLabelError(CollectorError, ValueError):
     """A season label is missing or not one of the accepted forms."""
 
 

@@ -418,6 +418,7 @@ Why: replay **your** Network JSON URLs with your cookie; impersonate Chrome (`cu
 - **`snapshot_from_payload`** — canonical snapshot, SofaScore squad, or “sofascore-like” shapes.
 - **`is_transfers_export` / `transfers_from_payload`**
 - **`_from_canonical` / `_from_sofascore_squad` / `_from_sofascore_like`**
+- **`sofascore_round_status` / `_as_date`** — see pull summary section. Wired from `_from_sofascore_squad` via `snapshot_from_payload(..., now=)`.
 - **`_injured_from_sofascore` / `_first_unique_tournament` / `_normalize_season` / `_date_from_timestamp`**
 - **`_normalize_season`** — `collector.seasons.require_season`. Missing or unreadable `fantasyCompetition.season` raises naming the league slug. It does not default to `2026/27` and it does not print the competition URL.
 - **`_transfer_player` / `_club_external_id` / `_optional_float` / `_optional_int`**
@@ -508,7 +509,8 @@ App-only game (100M€ market, XI + unused squad, unpaired buys/sells, no captai
 ### Season labels (`seasons.py`) and pull summary (`pull_report.py`)
 
 - **`normalize_season_label` / `require_season`** — `YYYY/YY` (second year is start+1, years 2000–2100), `YY/YY` → `20YY/YY`, `YYYY` (MLS and Brasileirão stay calendar-year; they do not use the July split). Anything else is `SeasonLabelError`. `require_season(raw, source=)` is the only missing/unrecognised message. `split_season_for`: July–December is that year's split season, January–June is the previous year's. FPL and WSL use it.
-- **`isolate_league_pull` / `execute_pulls` / `format_pull_summary` / `pull_exit_code`** — one callable per league. `public_failure` keeps `SeasonLabelError` text and a backend `ValueError` that starts with `Backend rejected ingest with HTTP`. Every other exception is class name plus HTTP status only. The league slug is on the summary line. The message is not printed.
+- **`isolate_league_pull` / `execute_pulls` / `format_pull_summary` / `pull_exit_code`** — one callable per league. `public_failure` keeps `CollectorError` text (`SeasonLabelError`, `SofaScoreSessionError`, `BackendIngestError`) after stripping `http(s)` URLs and `token=` values. Every other exception is class name plus HTTP status only. The league slug is on the summary line.
+- **`sofascore_round_status`** — finalized → `finished`. Not finalized and start date after `now` → `upcoming` (SofaScore labels those rounds `live`). Otherwise `live`. `now` defaults to today's UTC date.
 - **`pull.cmd`** — `.venv\Scripts\python.exe` if present, else `py -3.13`. Log `cache\pull-YYYY-MM-DD.log`. `LOG_RETENTION_DAYS` is 30.
 
 ---

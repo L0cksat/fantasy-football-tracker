@@ -5,6 +5,7 @@ from typing import Any
 
 import requests
 
+from collector.errors import BackendIngestError
 from collector.models import Snapshot, TransfersBatch
 
 
@@ -31,7 +32,7 @@ class BackendPublisher:
             timeout=self.timeout,
         )
         if not response.ok:
-            raise ValueError(
+            raise BackendIngestError(
                 f"Backend rejected ingest with HTTP {response.status_code}: {_response_detail(response)}"
             )
         return response.json()
