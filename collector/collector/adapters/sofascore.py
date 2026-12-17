@@ -483,14 +483,19 @@ def _from_sofascore_squad(payload: dict[str, Any], *, now: date | None = None) -
             if pick.role == "starter"
         )
 
+    competition = {
+        "source": "sofascore",
+        "externalId": str(unique.get("id") or fantasy_comp.get("id") or "17"),
+        "name": unique.get("name") or fantasy_comp.get("name") or "Premier League",
+        "season": season,
+        "slug": league,
+    }
+    # Present only when SofaScore sent the flag, so a payload without it does not clear a stored value.
+    if "finished" in fantasy_comp:
+        competition["finished"] = bool(fantasy_comp.get("finished"))
+
     return Snapshot(
-        competition={
-            "source": "sofascore",
-            "externalId": str(unique.get("id") or fantasy_comp.get("id") or "17"),
-            "name": unique.get("name") or fantasy_comp.get("name") or "Premier League",
-            "season": season,
-            "slug": league,
-        },
+        competition=competition,
         gameweek={
             "number": number,
             "name": fantasy_round.get("name") or f"GW{number}",

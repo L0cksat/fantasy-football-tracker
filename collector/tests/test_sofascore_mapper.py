@@ -130,12 +130,14 @@ def test_sofascore_official_squad_export():
                 "name": "Premier League",
                 "uniqueTournament": {"id": 17, "name": "Premier League", "slug": "premier-league"},
                 "season": {"year": "26/27"},
+                "finished": True,
             },
         }
     }
     snapshot = snapshot_from_payload(payload, meta)
     assert snapshot.competition["externalId"] == "17"
     assert snapshot.competition["season"] == "2026/27"
+    assert snapshot.competition["finished"] is True
     assert snapshot.gameweek["number"] == 3
     assert snapshot.gameweek["name"] == "Round 3"
     assert snapshot.team["name"] == "The Inbetweeners FC"

@@ -15,6 +15,8 @@ export interface Competition {
   secondaryColor: string | null;
   /** True for the latest season of this league (source + external id). Past seasons stay listed. */
   current: boolean;
+  /** SofaScore fantasyCompetition.finished. The league season is over. */
+  finished: boolean;
 }
 
 export interface HomePage {
@@ -48,6 +50,7 @@ export interface LeagueStanding {
   gameweek: number | null;
   gameweekName: string | null;
   points: number;
+  finished: boolean;
 }
 
 export interface PlayerOfTheWeek {
@@ -101,6 +104,7 @@ export interface TeamView {
     countryName: string | null;
     primaryColor: string | null;
     secondaryColor: string | null;
+    finished: boolean;
   };
   team: { id: number; name: string; managerName: string | null };
   gameweek: {

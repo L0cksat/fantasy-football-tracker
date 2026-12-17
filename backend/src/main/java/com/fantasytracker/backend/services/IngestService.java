@@ -235,6 +235,9 @@ public class IngestService {
 		competition.setName(payload.name());
 		competition.setSeason(payload.season());
 		competition.setSlug(payload.slug());
+		if (payload.finished() != null) {
+			competition.setFinished(payload.finished());
+		}
 		return competitionRepository.save(competition);
 	}
 

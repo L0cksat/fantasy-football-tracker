@@ -193,7 +193,8 @@ public class CompetitionQueryService {
 				CompetitionBranding.countryName(competition.getSource(), competition.getExternalId()),
 				CompetitionBranding.primaryColor(competition.getSource(), competition.getExternalId()),
 				CompetitionBranding.secondaryColor(competition.getSource(), competition.getExternalId()),
-				current);
+				current,
+				competition.isFinished());
 	}
 
 	private TeamViewResponse buildTeamView(Competition competition, FantasyTeam team, Gameweek gameweek) {
@@ -254,7 +255,8 @@ public class CompetitionQueryService {
 						CompetitionBranding.flagUrl(competition.getSource(), competition.getExternalId()),
 						CompetitionBranding.countryName(competition.getSource(), competition.getExternalId()),
 						CompetitionBranding.primaryColor(competition.getSource(), competition.getExternalId()),
-						CompetitionBranding.secondaryColor(competition.getSource(), competition.getExternalId())),
+						CompetitionBranding.secondaryColor(competition.getSource(), competition.getExternalId()),
+						competition.isFinished()),
 				new TeamViewResponse.TeamSummary(team.getId(), team.getName(), team.getManagerName()),
 				new TeamViewResponse.GameweekSummary(
 						gameweek.getNumber(), gameweek.getName(), gameweek.getStatus(),

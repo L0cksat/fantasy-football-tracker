@@ -35,7 +35,7 @@
         Competition
         <select [ngModel]="selectedId()" (ngModelChange)="onCompetitionChange($event)">
           @for (comp of competitions(); track comp.id) {
-            <option [ngValue]="comp.id">{{ comp.name }} · {{ comp.season }}</option>
+            <option [ngValue]="comp.id">{{ comp.name }} · {{ comp.season }}{{ comp.finished ? ' · Finished' : '' }}</option>
           }
         </select>
       </label>
@@ -97,6 +97,9 @@
           </h2>
           <p class="muted">
             {{ team.gameweek.name }} · {{ team.gameweek.status }}
+            @if (team.competition.finished) {
+              <em class="chip chip-finished">Finished</em>
+            }
             @if (team.team.managerName) {
               · {{ team.team.managerName }}
             }

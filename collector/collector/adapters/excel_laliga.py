@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from openpyxl import load_workbook
 
@@ -226,7 +226,8 @@ def _pick_from_row(row: dict[str, Any]) -> PickPayload:
         viceCaptain=False,
         rating=_optional_float(row.get("rating")),
         price=_optional_float(row.get("price")),
-        injured=_injured(row.get("injured")),
+        injured=_availability(row.get("injured")).injured,
+        suspended=_availability(row.get("injured")).suspended,
     )
 
 
@@ -426,9 +427,22 @@ def _action(value: Any) -> str:
     raise ValueError(f"Transfers.action must be Bought or Sold, not {value!r}")
 
 
+class _Availability(NamedTuple):
+    injured: bool
+    suspended: bool
+
+
 def _injured(value: Any) -> bool:
+    return _availability(value).injured
+
+
+def _availability(value: Any) -> _Availability:
+    """The Squads ``injured`` column holds either status: injured or suspended."""
     text = str(value or "").strip().lower()
-    return text in {"injured", "yes", "true", "1", "y"}
+    return _Availability(
+        injured=text in {"injured", "yes", "true", "1", "y"},
+        suspended=text in {"suspended", "suspension", "suspend"},
+    )
 
 
 def _role(value: Any) -> str:

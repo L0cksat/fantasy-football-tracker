@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS competition (
   name VARCHAR(150) NOT NULL,
   season VARCHAR(20) NOT NULL,
   slug VARCHAR(80) NOT NULL,
+  finished BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (id),
   UNIQUE KEY uk_competition_source (source, external_id, season)
 );

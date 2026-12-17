@@ -517,6 +517,19 @@
   white-space: nowrap;
 }
 
+.finished-tag {
+  flex: 0 0 auto;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid #e10600;
+  border-radius: 999px;
+  background: #e10600;
+  color: #fff;
+  font-size: 0.65rem;
+  font-style: normal;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .standings-gw,
 .standings-pts {
   font-family: "Oswald", "Arial Narrow", sans-serif;
