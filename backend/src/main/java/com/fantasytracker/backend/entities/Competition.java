@@ -31,4 +31,8 @@ public class Competition {
 
 	@Column(nullable = false, length = 80)
 	private String slug;
+
+	/** SofaScore fantasyCompetition.finished. Other sources leave this false. */
+	@Column(nullable = false)
+	private boolean finished = false;
 }

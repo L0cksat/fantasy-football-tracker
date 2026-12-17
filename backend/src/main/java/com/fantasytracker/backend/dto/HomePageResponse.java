@@ -72,6 +72,7 @@ public record HomePageResponse(
 			String secondaryColor,
 			Integer gameweek,
 			String gameweekName,
-			BigDecimal points) {
+			BigDecimal points,
+			boolean finished) {
 	}
 }

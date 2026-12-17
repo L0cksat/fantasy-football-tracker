@@ -593,6 +593,12 @@ th {
   font-style: normal;
 }
 
+.chip-finished {
+  background: #e10600;
+  color: #fff;
+  border: 1px solid #e10600;
+}
+
 .chip-dim {
   background: transparent;
   color: var(--ft-lime);

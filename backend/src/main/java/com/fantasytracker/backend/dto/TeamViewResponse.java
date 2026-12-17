@@ -28,7 +28,8 @@ public record TeamViewResponse(
 			String flagUrl,
 			String countryName,
 			String primaryColor,
-			String secondaryColor) {
+			String secondaryColor,
+			boolean finished) {
 	}
 
 	public record TeamSummary(Long id, String name, String managerName) {

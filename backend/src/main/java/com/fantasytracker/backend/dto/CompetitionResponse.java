@@ -17,5 +17,6 @@ public record CompetitionResponse(
 		String countryName,
 		String primaryColor,
 		String secondaryColor,
-		boolean current) {
+		boolean current,
+		boolean finished) {
 }

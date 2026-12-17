@@ -180,6 +180,9 @@
                         <img [src]="row.logoUrl" [alt]="" (error)="hideImage($event)" />
                       }
                       <strong>{{ row.competitionName }}</strong>
+                      @if (row.finished) {
+                        <em class="finished-tag">Finished</em>
+                      }
                     </span>
                     <span class="standings-gw" role="cell">{{ row.gameweek != null ? 'GW' + row.gameweek : '—' }}</span>
                     <span class="standings-pts" role="cell">{{ row.points | number: '1.0-1' }}</span>
@@ -223,6 +226,9 @@
                               <img [src]="row.logoUrl" [alt]="" (error)="hideImage($event)" />
                             }
                             <strong>{{ row.competitionName }}</strong>
+                      @if (row.finished) {
+                        <em class="finished-tag">Finished</em>
+                      }
                           </span>
                           <span class="standings-pts" role="cell">{{ row.points | number: '1.0-1' }}</span>
                         </a>
@@ -257,6 +263,9 @@
                               <img [src]="row.logoUrl" [alt]="" (error)="hideImage($event)" />
                             }
                             <strong>{{ row.competitionName }}</strong>
+                      @if (row.finished) {
+                        <em class="finished-tag">Finished</em>
+                      }
                           </span>
                           <span class="standings-pts" role="cell">{{ row.points | number: '1.0-1' }}</span>
                         </a>

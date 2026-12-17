@@ -195,7 +195,8 @@ public class HomePageService {
 				CompetitionBranding.secondaryColor(competition.getSource(), competition.getExternalId()),
 				gameweek,
 				gameweekName,
-				points != null ? points : BigDecimal.ZERO);
+				points != null ? points : BigDecimal.ZERO,
+				competition.isFinished());
 	}
 
 	private static List<LeagueStanding> rankStandings(List<LeagueStanding> rows) {
@@ -217,7 +218,8 @@ public class HomePageService {
 					row.secondaryColor(),
 					row.gameweek(),
 					row.gameweekName(),
-					row.points()));
+					row.points(),
+					row.finished()));
 		}
 		return List.copyOf(ranked);
 	}

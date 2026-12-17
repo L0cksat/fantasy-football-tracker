@@ -64,7 +64,7 @@ def _readme(sheet: Worksheet) -> None:
         "1. Competition — manager name is enough if the official app has no team name (dashboard will use Locksat).",
         "2. Squads — every player you own that week. Role starter = Team tab XI. Role squad = Squad tab, not in the XI.",
         "   Repeat teamPoints on each row of that week. teamPoints is the app’s week total for the starting XI.",
-        "   injured: leave blank, or injured if they missed the week / picked up an injury after playing.",
+        "   injured: leave blank, injured, or suspended. The same column drives both badges.",
         "3. Transfers — one row per deal. Bought or Sold, with price and who you traded with (Market or a manager name).",
         "   Buys and sells are independent. You do not need an in/out pair on the same row.",
         "   channel: Market, or Release clause paid when the other party is a manager (keep counterpart as their name).",

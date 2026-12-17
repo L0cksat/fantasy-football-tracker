@@ -167,13 +167,18 @@ def test_injured_column_maps_on_picks(tmp_path: Path):
     squads.append([1, "GW1", "finished", 10, "Andrés Martín", "FWD", "Racing Santander", "squad", 0, None, 36, "", "", "injured"])
     squads.append([1, "GW1", "finished", 10, "Iago Aspas", "FWD", "Celta Vigo", "starter", 2, 6.4, 8.5, "", "", "injured"])
     squads.append([1, "GW1", "finished", 10, "Pedri", "MID", "Barcelona", "starter", 8, 7.1, 12, "", "", ""])
+    squads.append([1, "GW1", "finished", 10, "Federico Redondo", "MID", "Elche", "starter", 3, None, 4, "", "", "suspended"])
     book.save(path)
 
     snapshots, _batch = load_workbook_payloads(path)
-    by_name = {pick.player.name: pick.injured for pick in snapshots[0].picks}
-    assert by_name["Andrés Martín"] is True
-    assert by_name["Iago Aspas"] is True
-    assert by_name["Pedri"] is False
+    by_name = {pick.player.name: pick for pick in snapshots[0].picks}
+    assert by_name["Andrés Martín"].injured is True
+    assert by_name["Andrés Martín"].suspended is False
+    assert by_name["Iago Aspas"].injured is True
+    assert by_name["Pedri"].injured is False
+    assert by_name["Pedri"].suspended is False
+    assert by_name["Federico Redondo"].injured is False
+    assert by_name["Federico Redondo"].suspended is True
 
 
 def _one_squad_row(book: Workbook) -> None:

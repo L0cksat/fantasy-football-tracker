@@ -24,7 +24,8 @@ public record SnapshotRequest(
 			@NotBlank String externalId,
 			@NotBlank String name,
 			@NotBlank String season,
-			@NotBlank String slug) {
+			@NotBlank String slug,
+			Boolean finished) {
 	}
 
 	public record GameweekPayload(
